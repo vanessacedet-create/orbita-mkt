@@ -1,0 +1,37 @@
+/* ── TEMA EDITORAS PARCEIRAS (paleta CEDET) ─────────────────
+   Opção em Configurações › Aparência. Não altera os temas Claro e Escuro. */
+[data-theme="parceiras"] {
+  --accent: #B23B2E;
+  --accent-glow: rgba(178,59,46,0.12);
+  --accent-hover: #8F2F25;
+  --bg: #F6F4EF;
+  --surface: #ffffff;
+  --surface-2: #F8F4E9;
+  --surface-3: #EFE8D9;
+  --border: #E3DCCD;
+  --text: #202938;
+  --text-muted: #6E6658;
+  --text-soft: #4A4438;
+  --indigo: #202938;
+  --indigo-light: rgba(32,41,56,0.08);
+  --green: #6F7A4E;
+  --green-light: rgba(111,122,78,0.12);
+  --amber: #C27C12;
+  --amber-light: rgba(194,124,18,0.12);
+  --red: #B23B2E;
+  --red-light: rgba(178,59,46,0.10);
+  --sidebar-bg: #202938;
+  --shadow: 0 2px 8px rgba(32,41,56,0.08);
+}
+[data-theme="parceiras"] .sidebar { color: #F6F4EF; }
+[data-theme="parceiras"] .sidebar .nav-item { color: #D9D3C4; }
+[data-theme="parceiras"] .sidebar .nav-item:hover { color: #ffffff; background: rgba(246,244,239,0.08); }
+[data-theme="parceiras"] .sidebar .nav-item.active { color: #ffffff; background: #B23B2E; }
+[data-theme="parceiras"] .sidebar .brand-name,
+[data-theme="parceiras"] .sidebar .user-name { color: #F6F4EF; }
+[data-theme="parceiras"] .sidebar .brand-sub,
+[data-theme="parceiras"] .sidebar .user-perfil { opacity: .85; }
+[data-theme="parceiras"] .user-avatar { background: rgba(246,244,239,0.15); color: #F6F4EF; }
+[data-theme="parceiras"] .modal { box-shadow: 0 24px 64px rgba(32,41,56,0.18); }
+[data-theme="parceiras"] .modal-backdrop { background: rgba(32,41,56,0.35); }
+[data-theme="parceiras"] .form-select option { background: var(--surface); color: var(--text); }
