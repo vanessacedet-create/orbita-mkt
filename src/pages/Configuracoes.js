@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Settings, Sun, Moon, Palette, Check, User, Lock, Eye, EyeOff } from 'lucide-react'
+import { Settings, Sun, Moon, Palette, Check, User, Lock, Eye, EyeOff, BookOpen } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/client'
 
@@ -123,6 +123,7 @@ export default function Configuracoes({ tema, corDestaque, onTemaChange, onCorCh
             {[
               { value: 'light', label: 'Claro', Icon: Sun },
               { value: 'dark',  label: 'Escuro', Icon: Moon },
+              { value: 'parceiras', label: 'Editoras Parceiras', Icon: BookOpen },
             ].map(({ value, label, Icon }) => {
               const ativo = tema === value
               return (
