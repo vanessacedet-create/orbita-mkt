@@ -35,3 +35,61 @@
 [data-theme="parceiras"] .modal { box-shadow: 0 24px 64px rgba(32,41,56,0.18); }
 [data-theme="parceiras"] .modal-backdrop { background: rgba(32,41,56,0.35); }
 [data-theme="parceiras"] .form-select option { background: var(--surface); color: var(--text); }
+
+/* ── Moldura azul-marinho: menu lateral + cabeçalho de todas as páginas (dez/2026) ── */
+[data-theme="parceiras"] body,
+[data-theme="parceiras"] .main-content *:not(code):not(pre),
+[data-theme="parceiras"] .sidebar *,
+[data-theme="parceiras"] .page-title,
+[data-theme="parceiras"] .brand-name { font-family: "Segoe UI", system-ui, -apple-system, sans-serif !important; }
+
+/* Menu lateral */
+[data-theme="parceiras"] .sidebar { background: #202938; border-right: 0; }
+[data-theme="parceiras"] .sidebar-brand { border-bottom-color: rgba(246,244,239,0.12); }
+[data-theme="parceiras"] .sidebar-user { border-top-color: rgba(246,244,239,0.12); }
+[data-theme="parceiras"] .brand-icon { color: #C27C12; }
+[data-theme="parceiras"] .sidebar .brand-sub { color: #D9B86A; opacity: 1; }
+[data-theme="parceiras"] .sidebar .nav-item { color: #E9E4D8; background: transparent; border: 0; }
+[data-theme="parceiras"] .sidebar .nav-item svg { opacity: .9; }
+[data-theme="parceiras"] .sidebar .nav-item:hover { color: #ffffff; background: #2C3646; }
+[data-theme="parceiras"] .sidebar a.nav-item.active { color: #ffffff; background: #B23B2E; border: 0; }
+[data-theme="parceiras"] .sidebar button.nav-item { color: #E9E4D8; background: transparent; }
+[data-theme="parceiras"] .sidebar button.nav-item.active { color: #ffffff; background: #2C3646; }
+[data-theme="parceiras"] .sidebar .user-perfil { color: #D9B86A !important; opacity: 1; }
+[data-theme="parceiras"] .sidebar .btn-logout { color: #E9E4D8; }
+[data-theme="parceiras"] .sidebar .btn-logout:hover { background: #2C3646; color: #ffffff; }
+[data-theme="parceiras"] .sidebar > .btn-ghost { color: #E9E4D8; border-color: rgba(246,244,239,0.25); background: transparent; }
+
+/* Área de conteúdo: a margem passa para dentro da área que rola, para o cabeçalho ir de borda a borda */
+[data-theme="parceiras"] .main-content { padding: 0; }
+[data-theme="parceiras"] .main-content > div:last-child { padding: 36px 40px; }
+
+/* Cabeçalho das páginas (faixa azul-marinho de borda a borda) */
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title),
+[data-theme="parceiras"] .cd-page > h1:first-child {
+  position: relative; isolation: isolate;
+  padding-top: 2px; padding-bottom: 22px; margin-bottom: 24px !important;
+  color: #F6F4EF;
+}
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title)::before,
+[data-theme="parceiras"] .cd-page > h1:first-child::before {
+  content: ""; position: absolute; z-index: -1;
+  top: -200px; bottom: 0; left: -100vw; right: -100vw;
+  background: #202938;
+}
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) .page-title,
+[data-theme="parceiras"] .cd-page > h1:first-child { color: #F6F4EF; }
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) p,
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) [style*="text-muted"] { color: rgba(246,244,239,0.75) !important; }
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) [style*="var(--red)"] { color: #E8A79E !important; }
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) svg:not(button svg) { stroke: #C9A55A; }
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) .btn-ghost { color: #F6F4EF; border-color: rgba(246,244,239,0.3); }
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) .btn-ghost:hover { background: #2C3646; }
+
+/* Panorama e Rotina e IA: cabeçalho e abas encostados nas bordas, alinhados ao resto */
+[data-theme="parceiras"] .pnr,
+[data-theme="parceiras"] .rti { margin: -36px -40px 0; }
+[data-theme="parceiras"] .pnr header,
+[data-theme="parceiras"] .rti header { padding: 22px 40px 18px; }
+[data-theme="parceiras"] .pnr nav,
+[data-theme="parceiras"] .rti nav { padding: 8px 40px; }
