@@ -114,7 +114,8 @@ export default function PanoramaParceiras() {
       setPedido(pd && pd[0] ? pd[0] : null)
     } catch (e) { setErro('Não consegui carregar o Panorama.') }
     try {
-      const [tarefas, usuarios] = await Promise.all([getTarefas(), getUsuarios()])
+      const [tarefas, usuarios, projs] = await Promise.all([getTarefas(), getUsuarios(), supabase.from('projetos_parceiras').select('*').then(r => r.data || [], () => [])])
+      const nomeProj = Object.fromEntries(projs.map(p => [p.id, p.nome || p.titulo || 'Projeto']))
       const daEquipe = new Set((usuarios || []).filter(u => PERFIS_PARCEIRAS.includes(u.perfil)).map(u => u.id))
       const nomes = Object.fromEntries((usuarios || []).map(u => [u.id, u.nome]))
       const h = hoje()
@@ -126,13 +127,14 @@ export default function PanoramaParceiras() {
         return atrasada || t.prioridade === 'urgente'
       }).map(t => {
         const ids = [...new Set([t.responsavel_id, ...(t.tarefa_responsaveis || []).filter(r => !r.concluido).map(r => r.usuario_id)].filter(Boolean))]
-        return { id: t.id, titulo: t.titulo, prazo: t.data_prazo, urgente: t.prioridade === 'urgente', atrasada: !!(t.data_prazo && t.data_prazo < h), pessoas: ids.map(i => nomes[i]).filter(Boolean) }
+        const grupo = t.projeto_id && nomeProj[t.projeto_id] ? nomeProj[t.projeto_id] : (/\bPOPs?\b/i.test(t.titulo || '') ? 'Desenvolvimento de POP' : 'Outras tarefas')
+        return { id: t.id, titulo: t.titulo, prazo: t.data_prazo, urgente: t.prioridade === 'urgente', atrasada: !!(t.data_prazo && t.data_prazo < h), grupo, pessoas: ids.map(i => (nomes[i] || '').split(' ')[0]).filter(Boolean) }
       }).sort((a, b) => (a.prazo || '9999').localeCompare(b.prazo || '9999'))
       setPendencias(lista)
     } catch (e) { /* tarefas indisponíveis: o bloco some */ }
     if (PERFIS_SUPERVISAO.includes(usuario?.perfil)) {
       try {
-        const [{ data: tar }, { data: inov }, { data: dif }, { data: us }] = await Promise.all([
+        const [{ data: tar }, { data: inov }, { data: dif }, us] = await Promise.all([
           supabase.from('ep_tarefas_catalogo').select('id,usuario_id,titulo,familia,frequencia,nivel,pc').eq('ativo', true),
           supabase.from('ep_inovacoes').select('*').order('criado_em', { ascending: false }),
           supabase.from('ep_dificuldades').select('*').order('criado_em', { ascending: false }),
@@ -257,6 +259,11 @@ function Resumo({ g, S, tri, ia, pendencias, semana, irSemana, marcar }) {
   if (xv.length) atr.push({ t: <>Marcadas como fechadas, mas ainda com vendas no trimestre: {xv.map(l => `${l[0]} (${l[2]})`).join(', ')}. Confirmar a data de fechamento.</> })
 
   const casos = semana.filter(w => w.tipo === 'caso' && !w.feito)
+  const urgentes = pendencias.filter(p => p.urgente)
+  const outras = pendencias.filter(p => !p.urgente && p.atrasada)
+  const gMap = {}
+  outras.forEach(p => { const g = (gMap[p.grupo] = gMap[p.grupo] || { nome: p.grupo, n: 0, pessoas: {} }); g.n++; (p.pessoas.length ? p.pessoas : ['Sem responsável']).forEach(n => { g.pessoas[n] = (g.pessoas[n] || 0) + 1 }) })
+  const grupos = Object.values(gMap).sort((a, b) => b.n - a.n)
   return <>
     <div className="kp">
       <div className={'k' + (edAl ? ' al' : '')}><b>{p2(g.ed.pct)}%</b><span>meta do {tri.q}º tri · livros das editoras parceiras</span><i>{nf(g.ed.atual)} de {nf(g.ed.meta)} · {pf(g.ed.varAno)} vs. ano anterior</i></div>
@@ -266,10 +273,13 @@ function Resumo({ g, S, tri, ia, pendencias, semana, irSemana, marcar }) {
     </div>
     <section><h2>O que vai bem</h2>{bons.length ? bons.map((b, i) => <div key={i} className="note bom">{b}</div>) : <p className="mu">Nada a destacar nesta atualização.</p>}</section>
     <section><h2>Onde há atrito</h2>{atr.length ? atr.map((a, i) => <div key={i} className={'note' + (a.al ? ' al' : '')}>{a.t}</div>) : <p className="mu">Nenhum atrito nas vendas.</p>}</section>
-    {pendencias.length > 0 && <section><h2>Pendências urgentes de tarefas · {pendencias.length}</h2>
-      {pendencias.slice(0, 8).map(p => <div key={p.id} className="note al"><b>{p.titulo}</b> · {p.atrasada ? `atrasada desde ${fmt(p.prazo)}` : 'urgente'}{p.pessoas.length ? ` · ${p.pessoas.join(', ')}` : ''}</div>)}
-      {pendencias.length > 8 && <details><summary>Mais {pendencias.length - 8}</summary>{pendencias.slice(8).map(p => <div key={p.id} className="note al"><b>{p.titulo}</b> · {p.atrasada ? `atrasada desde ${fmt(p.prazo)}` : 'urgente'}{p.pessoas.length ? ` · ${p.pessoas.join(', ')}` : ''}</div>)}</details>}
+    {urgentes.length > 0 && <section><h2>Pendências urgentes de tarefas · {urgentes.length}</h2>
+      {urgentes.map(p => <div key={p.id} className="note al"><b>{p.titulo}</b>{p.atrasada ? ` · atrasada desde ${fmt(p.prazo)}` : p.prazo ? ` · prazo ${fmt(p.prazo)}` : ''}{p.pessoas.length ? ` · ${p.pessoas.join(', ')}` : ''}</div>)}
     </section>}
+    {grupos.length > 0 && <section><details><summary>Outras pendências atrasadas · {outras.length}: {grupos.map(g => `${g.nome} ${g.n}`).join(' · ')}</summary>
+      <table><tbody><tr><th>Grupo</th><th className="n">Atrasadas</th><th>Por pessoa</th></tr>
+        {grupos.map(g => <tr key={g.nome}><td>{g.nome}</td><td className="n">{g.n}</td><td>{Object.entries(g.pessoas).sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} ${c}`).join(' · ')}</td></tr>)}
+      </tbody></table></details></section>}
     {inovIA.length > 0 && <section><h2>Inovações IA · {inovIA.length}</h2>{inovIA.slice(0, 6).map(x => <div key={x.id} className="note bom"><b>{x.titulo}</b> · {x.status}{x.autor ? ` · ${x.autor}` : ''}{x.beneficio ? <><br /><i>Benefício:</i> {x.beneficio}</> : null}</div>)}</section>}
     {casos.length > 0 && <section><h2>Casos para discutir</h2>{casos.map(w => <ItemSemana key={w.id} w={w} marcar={marcar} />)}<p className="mu"><button className="btn-l" onClick={irSemana}>Ver e registrar na aba Semana →</button></p></section>}
   </>
