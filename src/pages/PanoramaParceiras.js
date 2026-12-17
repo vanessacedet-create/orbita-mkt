@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase, getUsuarios } from '../lib/supabase'
 import { getTarefas } from '../lib/tarefas'
 import { useAuth } from '../context/AuthContext'
+import { COR as COR_NIV, NOME_NIVEL, primeiroNome, f1, pct as pctIA, montarPessoa, contar, maiorToken } from '../lib/rotinaIA'
 
 // ── Panorama · Editoras Parceiras ────────────────────────────────
 // Abas: Resumo, Metas, Livrarias, IA, Semana.
@@ -135,14 +136,20 @@ export default function PanoramaParceiras() {
     } catch (e) { /* tarefas indisponíveis: o bloco some */ }
     if (PERFIS_SUPERVISAO.includes(usuario?.perfil)) {
       try {
-        const [{ data: tar }, { data: inov }, { data: dif }, us] = await Promise.all([
-          supabase.from('ep_tarefas_catalogo').select('id,usuario_id,titulo,familia,frequencia,nivel,pc').eq('ativo', true),
+        const [{ data: tar }, { data: inov }, { data: dif }, us, { data: rel }] = await Promise.all([
+          supabase.from('ep_tarefas_catalogo').select('id,usuario_id,titulo,familia,frequencia,nivel,pc,ferramenta,observacao,ocorrencias_hist').eq('ativo', true),
           supabase.from('ep_inovacoes').select('*').order('criado_em', { ascending: false }),
           supabase.from('ep_dificuldades').select('*').order('criado_em', { ascending: false }),
           getUsuarios(),
+          supabase.from('ep_relatos').select('usuario_id,data,ep_relato_itens(tarefa_id,tarefa_texto,tokens)'),
         ])
         const nomes = Object.fromEntries((us || []).map(u => [u.id, (u.nome || '').split(' ')[0]]))
-        setIa({ tarefas: tar || [], inov: (inov || []).map(x => ({ ...x, autor: nomes[x.usuario_id] })), dif: (dif || []).map(x => ({ ...x, autor: nomes[x.usuario_id] })) })
+        // visão da equipe: tarefas de cada pessoa com frequência observada e tokens
+        const equipeIA = (us || []).filter(u => ['analista_parceiras', 'estagiario_parceiras'].includes(u.perfil)).sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).map(u => {
+          const itens = (rel || []).filter(r => r.usuario_id === u.id).flatMap(r => (r.ep_relato_itens || []).map(i => ({ ...i, data: r.data })))
+          return { nome: primeiroNome(u.nome), ...montarPessoa(u.nome, (tar || []).filter(t => t.usuario_id === u.id), itens, hoje()) }
+        })
+        setIa({ equipe: equipeIA, tarefas: tar || [], inov: (inov || []).map(x => ({ ...x, autor: nomes[x.usuario_id] })), dif: (dif || []).map(x => ({ ...x, autor: nomes[x.usuario_id] })) })
       } catch (e) { setIa(null) }
     }
     setCarregando(false)
@@ -376,7 +383,6 @@ function Livrarias({ S, base, mudar }) {
 }
 
 // ── IA (dados da sessão Rotina e IA; visível só para a supervisão) ──
-const COR_IA = { A: '#8A6A1F', P: '#C27C12', N: '#B23B2E' }
 function nivelPN(t) { return t.nivel === 'a' ? 'A' : t.nivel === 'i' ? 'P' : 'N' }
 function statsIA(tarefas) {
   const c = { A: 0, P: 0, N: 0 }; let w = 0
@@ -385,38 +391,32 @@ function statsIA(tarefas) {
 }
 function IA({ ia }) {
   if (!ia) return <section><p className="mu">Carregando…</p></section>
-  const T = ia.tarefas
-  if (!T.length) return <section><h2>IA e automação</h2><p className="mu">Ainda não há tarefas cadastradas na sessão Rotina e IA. Os números aparecem aqui assim que a equipe salvar os primeiros relatos do dia.</p></section>
-  const a = statsIA(T), w = k => a.c[k] / a.n * 100
-  const fams = {}; T.forEach(t => { const f = t.familia || 'Sem família'; (fams[f] = fams[f] || { A: 0, P: 0, N: 0, l: [] }); fams[f][nivelPN(t)]++; fams[f].l.push(t) })
-  const famRows = Object.entries(fams).sort((x, y) => ((y[1].A + y[1].P / 2) / y[1].l.length) - ((x[1].A + x[1].P / 2) / x[1].l.length))
-  const lst = k => T.filter(t => nivelPN(t) === k).map(t => <tr key={t.id}><td>{t.titulo}{k === 'P' && t.pc != null ? <small> ({t.pc}%)</small> : null}</td><td>{t.familia || '—'}</td><td>{t.frequencia || '—'}</td></tr>)
-  const sug = T.filter(t => nivelPN(t) === 'N' && /di[aá]ri|semanal|semana/i.test(t.frequencia || ''))
-  const ord = ['Em uso', 'Em teste', 'Em desenvolvimento', 'Ideia']
-  const inov = ia.inov.slice().sort((x, y) => ord.indexOf(x.status) - ord.indexOf(y.status))
-  const difAb = ia.dif.filter(d => d.status === 'aberta')
-  const cab = <tr><th>Tarefa</th><th>Família</th><th>Frequência</th></tr>
+  const P = ia.equipe || []
+  const all = P.flatMap(p => p.tarefas.map(t => ({ ...t, p: p.nome })))
+  if (!all.length) return <section><h2>IA e automação</h2><p className="mu">Ainda não há tarefas na sessão Rotina e IA. Os números aparecem aqui assim que a equipe salvar os primeiros relatos do dia.</p></section>
+  const c = contar(all)
+  const autos = all.filter(t => t.n === 'a')
+  const top = all.map(t => ({ t, v: maiorToken(t) })).sort((a, b) => b.v - a.v)[0]
+  const semIA = all.filter(t => t.n === 'n' && t.fs).sort((a, b) => b.fs - a.fs).slice(0, 8)
+  const bar = k => <div style={{ display: 'flex', height: 22, borderRadius: 5, overflow: 'hidden', background: '#F8F4E9', margin: '6px 0', fontSize: 12, color: '#fff' }}>{['a', 'i', 'n'].map(x => k[x] ? <div key={x} style={{ width: k[x] / k.t * 100 + '%', background: COR_NIV[x], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{k[x]}</div> : null)}</div>
   return <>
-    <section><h2>Iniciativas e inovações da equipe · {inov.length}</h2>
-      <p className="mu">{ord.map(k => inov.filter(x => x.status === k).length + ' ' + k.toLowerCase()).join(' · ')}</p>
-      {inov.length ? inov.map(x => <div key={x.id} className={'note' + (x.precisa ? ' al' : '')}><b>{x.titulo}</b> · {x.status}{x.autor ? ` · ${x.autor}` : ''}{x.descricao ? <><br />{x.descricao}</> : null}{x.beneficio ? <><br /><i>Benefício:</i> {x.beneficio}</> : null}{x.precisa ? <><br /><i>Precisa para avançar:</i> {x.precisa}</> : null}</div>) : <p className="mu">Nenhuma registrada.</p>}
+    <div className="kp">
+      <div className="k"><b>{c.i + c.a}</b><span>tarefas já rodam com IA</span><i>{pctIA(c.i + c.a, c.t)} das {c.t} mapeadas</i></div>
+      <div className="k"><b>{ia.inov.length}</b><span>inovações e aperfeiçoamentos registrados</span><i><a href="/rotina-ia-parceiras">ver lista em Rotina e IA</a></i></div>
+      <div className="k al"><b>{c.a}</b><span>{c.a === 1 ? 'tarefa realmente automatizada' : 'tarefas realmente automatizadas'}</span><i>{autos.map(t => `${t.titulo} (${t.p})`).join(' · ') || 'nenhuma ainda'}</i></div>
+      {top && top.v > 0 && <div className="k al"><b>{f1(top.v)} mi</b><span>maior gasto de tokens registrado</span><i>{top.t.titulo} · {top.t.p}</i></div>}
+    </div>
+    <section><h2>Nível de IA por pessoa</h2>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, margin: '8px 0' }}>{Object.keys(NOME_NIVEL).map(k => <span key={k}><span style={{ display: 'inline-block', width: 11, height: 11, borderRadius: 2, marginRight: 5, verticalAlign: -1, background: COR_NIV[k] }} />{NOME_NIVEL[k]}</span>)}</div>
+      {P.map(p => <div key={p.nome} style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 10, alignItems: 'center', fontSize: 14 }}><b>{p.nome}</b><div>{bar(contar(p.tarefas))}</div></div>)}
+      <div className="note"><b>Automatizada</b> = roda sozinha, sem mão humana. <b>Com IA</b> = a IA faz a maior parte, mas alguém aciona, confere ou corrige.</div>
     </section>
-    {sug.length > 0 && <section><h2>Sugestões para as próximas automações</h2><div className="note">Priorize tarefas <b>diárias ou semanais</b> ainda sem IA: {sug.slice(0, 8).map(t => t.titulo).join('; ')}. Somam o maior tempo recorrente.</div></section>}
-    <section><h2>Nível de automação com IA · {a.n} tarefas</h2>
-      <div style={{ display: 'flex', height: 22, borderRadius: 6, overflow: 'hidden', fontSize: 12, color: '#fff' }}>
-        {['A', 'P', 'N'].map(k => a.c[k] ? <div key={k} style={{ width: w(k) + '%', background: COR_IA[k], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{a.c[k]} {k === 'A' ? 'automatizadas' : k === 'P' ? 'parciais' : 'sem IA'}</div> : null)}
-      </div>
-      <p className="mu">Índice de automação: <b>{p2(a.idx)}%</b> (tarefas que a equipe relatou, com o uso de IA do relato mais recente; parciais pelo % informado, 50% quando não informado).</p>
-      <h3>Por família (das mais automatizadas para as menos)</h3>
-      <table><tbody><tr><th>Família</th><th className="n">Tarefas</th><th>Automatizada · parcial · sem IA</th><th className="n">Sem IA</th></tr>
-        {famRows.map(([f, o]) => <tr key={f}><td>{f}</td><td className="n">{o.l.length}</td><td><div style={{ display: 'flex', height: 14, borderRadius: 6, overflow: 'hidden' }}>{['A', 'P', 'N'].map(k => o[k] ? <div key={k} style={{ width: o[k] / o.l.length * 100 + '%', background: COR_IA[k] }} /> : null)}</div></td><td className="n">{o.N}</td></tr>)}
-      </tbody></table>
-    </section>
-    <section><h2>Automatizadas ({a.c.A})</h2><table><tbody>{cab}{lst('A')}</tbody></table></section>
-    <section><h2>Parciais ({a.c.P})</h2><table><tbody>{cab}{lst('P')}</tbody></table></section>
-    <section><h2>Não iniciadas ({a.c.N})</h2><table><tbody>{cab}{lst('N')}</tbody></table></section>
-    <section><h2>Dificuldades registradas · {difAb.length} em aberto</h2>
-      {difAb.length ? difAb.map(d => <div key={d.id} className="note al"><b>{d.titulo}</b>{d.tarefa ? ` · ${d.tarefa}` : ''}{d.autor ? ` · ${d.autor}` : ''} · desde {fmt(d.criado_em)}</div>) : <p className="mu">Nenhuma em aberto.</p>}
+    {semIA.length > 0 && <section><h2>Tarefas mais frequentes sem IA</h2><p className="mu">Onde mais tempo manual se repete por semana (frequência observada nos relatos).</p>
+      <table><tbody><tr><th>Tarefa</th><th>Quem</th><th className="n">Vezes/semana</th></tr>{semIA.map(t => <tr key={t.id}><td>{t.titulo}</td><td>{t.p}</td><td className="n">{f1(t.fs)}</td></tr>)}</tbody></table>
+    </section>}
+    <section><h2>Como li cada fonte</h2>
+      <table><tbody><tr><th>Pessoa</th><th>Período e fontes</th></tr>{P.map(p => <tr key={p.nome}><td>{p.nome}</td><td>{p.periodo}</td></tr>)}</tbody></table>
+      <p className="mu">Vezes por semana = dias em que a tarefa aparece nos relatos ÷ semanas do período. Como nem todo dia é relatado, é um piso. A frequência declarada é a que a pessoa informou.</p>
     </section>
   </>
 }

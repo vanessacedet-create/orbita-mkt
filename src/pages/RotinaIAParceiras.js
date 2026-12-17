@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase, getUsuarios } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
+import { COR, NOME_NIVEL, primeiroNome, f1, pct, montarPessoa, contar } from '../lib/rotinaIA'
 
 // ── Rotina e IA · Editoras Parceiras ─────────────────────────────
 // Relato do dia, Minhas tarefas, Inovações e dificuldades, Artefatos e tarefas agendadas.
@@ -10,7 +11,6 @@ const PERFIS_SUPERVISAO = ['administrador', 'gerente', 'supervisor_parceiras']
 const PERFIS_PARCEIRAS = ['supervisor_parceiras', 'analista_parceiras', 'estagiario_parceiras']
 const NIVEL = { n: 'Sem IA', i: 'Com IA', a: 'Automatizada' }
 const STATUS_INOV = ['Ideia', 'Em desenvolvimento', 'Em teste', 'Em uso']
-const ABAS = [['relato', 'Relato do dia'], ['inovacoes', 'Inovações e dificuldades'], ['artefatos', 'Artefatos e tarefas agendadas']]
 
 const CSS = `
 .rti{--t:#B23B2E;--o:#C27C12;--g:#8A6A1F;--n:#202938;--bg:#F6F4EF;--hl:#F8F4E9;--ln:#E3DCCD;--mu:#6E6658;--ok:#6F7A4E;background:var(--bg);color:var(--n);min-height:100%;font:15px/1.45 "Segoe UI",system-ui,sans-serif}
@@ -32,6 +32,15 @@ const CSS = `
 .rti .mu{color:var(--mu);font-size:13px}
 .rti details.guia{background:var(--hl);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;margin-bottom:12px}.rti details.guia summary{cursor:pointer;font-weight:600;color:var(--n)}.rti details.guia ol{margin:8px 0 4px 18px;padding:0}.rti details.guia li{margin:4px 0}
 .rti pre.modelo{background:#fff;border:1px solid var(--ln);border-radius:6px;padding:8px 10px;white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;margin:6px 0}
+.rti .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 16px}.rti .tabs button{background:#fff;border:1px solid var(--ln);color:var(--n);border-radius:999px;padding:7px 16px;font:inherit;cursor:pointer}.rti .tabs button.on{background:var(--t);color:#fff;border-color:var(--t)}
+.rti h3{font-size:13px;color:var(--g);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 6px}
+.rti .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.rti .k{background:#fff;border:1px solid var(--ln);border-radius:8px;padding:12px}.rti .k b{display:block;font-size:26px}.rti .k span{display:block;font-size:13.5px}.rti .k i{display:block;font-size:12px;color:var(--mu);font-style:normal;margin-top:4px}.rti .k.al{border-left:4px solid var(--t)}.rti .k.ok{border-left:4px solid var(--g)}
+.rti .leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin:8px 0}.rti .leg span:before{content:"";display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+.rti .bar{display:flex;height:22px;border-radius:5px;overflow:hidden;background:var(--hl);margin:6px 0}.rti .bar div{color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+.rti .r{background:#fff;border:1px solid var(--ln);border-radius:8px;padding:10px 12px;margin-bottom:6px;border-left:4px solid var(--c)}
+.rti .tt{font-weight:600;display:flex;justify-content:space-between;gap:10px}.rti .tt small{font-weight:400;color:var(--mu);white-space:nowrap}
+.rti .st{font-size:13px;color:var(--mu)}.rti .d{font-size:13px;margin-top:4px}.rti .dv{font-size:12.5px;color:var(--t);margin-top:4px}
+.rti .fq{display:inline-flex;gap:2px;vertical-align:middle;margin-left:4px}.rti .fq i{width:7px;height:7px;border-radius:50%;background:var(--ln)}.rti .fq i.f{background:var(--n)}
 .rti .g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:860px){.rti .g2{grid-template-columns:1fr}}
 `
 
@@ -56,24 +65,31 @@ export default function RotinaIAParceiras() {
 
   const aviso = (m, e) => { if (e) { setErro(m); setOk('') } else { setOk(m); setErro(''); setTimeout(() => setOk(''), 3000) } }
   const nomePessoa = equipe.find(u => u.id === pessoa)?.nome || usuario?.nome || ''
+  // uma aba por pessoa da equipe (a supervisão vê todas; cada pessoa vê só a dela)
+  const pessoasAbas = supervisao
+    ? equipe.filter(u => u.perfil !== 'supervisor_parceiras').sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
+    : (usuario ? [usuario] : [])
+  const ABAS = [['relato', 'Relato do dia'], ...pessoasAbas.map(u => ['p:' + u.id, supervisao ? primeiroNome(u.nome) : 'Minhas tarefas']), ['inovacoes', 'Inovações e dificuldades'], ['artefatos', 'Artefatos e tarefas agendadas']]
+  const abaPessoa = aba.startsWith('p:') ? pessoasAbas.find(u => 'p:' + u.id === aba) : null
 
   return (
     <div className="rti">
       <style>{CSS}</style>
       <header>
-        <div><h1>Rotina e IA · Editoras Parceiras</h1><p>{supervisao ? `Vendo: ${nomePessoa}` : 'Seus registros são vistos só por você e pela supervisão'}</p></div>
-        {supervisao && <select value={pessoa || ''} onChange={e => setPessoa(e.target.value)}>
+        <div><h1>Rotina e IA · Editoras Parceiras</h1><p>{supervisao ? (aba === 'relato' ? `Relato de: ${nomePessoa}` : 'Supervisão: vê toda a equipe') : 'Seus registros são vistos só por você e pela supervisão'}</p></div>
+        {supervisao && aba === 'relato' && <select value={pessoa || ''} onChange={e => setPessoa(e.target.value)}>
           <option value={usuario?.id}>{usuario?.nome} (você)</option>
           {equipe.filter(u => u.id !== usuario?.id).map(u => <option key={u.id} value={u.id}>{u.nome}</option>)}
         </select>}
       </header>
-      <nav>{ABAS.map(([k, l]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{l}</button>)}</nav>
       <main>
+        <div className="tabs">{ABAS.map(([k, l]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{l}</button>)}</div>
         {erro && <div className="note al">{erro}</div>}
         {ok && <div className="note bom">{ok}</div>}
         {pessoa && aba === 'relato' && <Relato pessoa={pessoa} aviso={aviso} />}
         {/* aba "Minhas tarefas" retirada da tela em 17/12/2026: a lista de rotina agora se forma pelos relatos; os dados continuam guardados */}
-        {pessoa && aba === 'inovacoes' && <Inovacoes pessoa={pessoa} aviso={aviso} />}
+        {abaPessoa && <Pessoa key={abaPessoa.id} u={abaPessoa} />}
+        {pessoa && aba === 'inovacoes' && <Inovacoes pessoa={pessoa} aviso={aviso} supervisao={supervisao} equipe={equipe} />}
         {aba === 'artefatos' && <Artefatos aviso={aviso} />}
       </main>
     </div>
@@ -252,6 +268,44 @@ function Relato({ pessoa, aviso }) {
   </>
 }
 
+// ── Aba de cada pessoa (igual ao artefato "Tarefas e IA da equipe") ──
+function Pessoa({ u }) {
+  const [dados, setDados] = useState(null)
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      const [{ data: cat }, { data: rel }] = await Promise.all([
+        supabase.from('ep_tarefas_catalogo').select('*').eq('usuario_id', u.id).eq('ativo', true),
+        supabase.from('ep_relatos').select('data,ep_relato_itens(tarefa_id,tarefa_texto,tokens)').eq('usuario_id', u.id),
+      ])
+      const itens = (rel || []).flatMap(r => (r.ep_relato_itens || []).map(i => ({ ...i, data: r.data })))
+      if (vivo) setDados(montarPessoa(u.nome, cat || [], itens, hoje()))
+    })()
+    return () => { vivo = false }
+  }, [u])
+  if (!dados) return <p className="mu">Carregando…</p>
+  const L = dados.tarefas, c = contar(L)
+  const dots = x => { if (x == null) return null; const n = Math.min(5, Math.round(x)); return <span className="fq" title={f1(x) + ' por semana'}>{[0, 1, 2, 3, 4].map(i => <i key={i} className={i < n ? 'f' : ''} />)}</span> }
+  const card = x => <div key={x.id} className="r" style={{ '--c': COR[x.n] }}>
+    <div className="tt">{x.titulo} <small>{x.fs != null ? <>{f1(x.fs)}×/sem observada{dots(x.fs)}</> : 'sem registro'} · declarada: {x.frequencia || '—'}</small></div>
+    {x.como && <div className="d">{x.como}</div>}
+    <div className="st">{x.n !== 'n' && <><b>Quanto a IA faz:</b> {x.pcTxt} · <b>Ferramenta:</b> {x.ftTxt}</>}{x.tk && <> · <b>Tokens:</b> {x.tk}</>}{x.auto && <> · <b>No artefato:</b> {x.auto}</>}</div>
+    {x.nota && <div className="dv">{x.nota}</div>}
+  </div>
+  return <>
+    <p className="st">{dados.periodo}</p>
+    <div className="kp">
+      <div className="k ok"><b>{c.i + c.a}</b><span>de {c.t} tarefas com IA</span><i>{pct(c.i + c.a, c.t)}</i></div>
+      <div className={'k ' + (c.a ? 'ok' : 'al')}><b>{c.a}</b><span>automatizada sem mão humana</span><i>{c.a ? '' : 'nenhuma ainda'}</i></div>
+      <div className="k al"><b>{c.n}</b><span>sem IA</span><i>{pct(c.n, c.t)}</i></div>
+    </div>
+    <div className="leg">{Object.keys(NOME_NIVEL).map(k => <span key={k} style={{ '--c': COR[k] }}>{NOME_NIVEL[k]}</span>)}</div>
+    {c.t > 0 && <div className="bar">{['a', 'i', 'n'].map(k => c[k] ? <div key={k} style={{ width: c[k] / c.t * 100 + '%', background: COR[k] }}>{c[k]}</div> : null)}</div>}
+    {['a', 'i', 'n'].map(k => { const S = L.filter(x => x.n === k).sort((a, b) => (b.fs ?? -1) - (a.fs ?? -1)); return S.length ? <div key={k}><h3>{NOME_NIVEL[k]} ({S.length})</h3>{S.map(card)}</div> : null })}
+    {!c.t && <p className="mu">Nenhuma tarefa ainda. Elas aparecem aqui conforme os relatos do dia são salvos.</p>}
+  </>
+}
+
 // ── Minhas tarefas (fora da tela desde 17/12/2026; mantido para consulta futura) ──
 // eslint-disable-next-line no-unused-vars
 function Tarefas({ pessoa, aviso }) {
@@ -295,17 +349,17 @@ function Tarefas({ pessoa, aviso }) {
 }
 
 // ── Inovações e dificuldades ──
-function Inovacoes({ pessoa, aviso }) {
+function Inovacoes({ pessoa, aviso, supervisao, equipe }) {
   const [inov, setInov] = useState([]), [dif, setDif] = useState([])
   const [fi, setFi] = useState({ titulo: '', descricao: '', beneficio: '', status: 'Ideia', precisa: '' })
   const [fd, setFd] = useState({ titulo: '', tarefa: '', descricao: '' })
   const carregar = useCallback(async () => {
     const [{ data: a }, { data: b }] = await Promise.all([
-      supabase.from('ep_inovacoes').select('*').eq('usuario_id', pessoa).order('criado_em', { ascending: false }),
-      supabase.from('ep_dificuldades').select('*').eq('usuario_id', pessoa).order('criado_em', { ascending: false }),
+      supabase.from('ep_inovacoes').select('*').order('criado_em', { ascending: false }),
+      supabase.from('ep_dificuldades').select('*').order('criado_em', { ascending: false }),
     ])
     setInov(a || []); setDif(b || [])
-  }, [pessoa])
+  }, [])
   useEffect(() => { carregar() }, [carregar])
   async function addInov() {
     if (!fi.titulo.trim()) return
@@ -319,28 +373,37 @@ function Inovacoes({ pessoa, aviso }) {
   }
   async function statusInov(id, status) { await supabase.from('ep_inovacoes').update({ status, atualizado_em: new Date().toISOString() }).eq('id', id); carregar() }
   async function resolver(id, resolvida) { await supabase.from('ep_dificuldades').update({ status: resolvida ? 'resolvida' : 'aberta', resolvida_em: resolvida ? new Date().toISOString() : null }).eq('id', id); carregar() }
-  return <div className="g2">
-    <section><h2>Inovações · {inov.length}</h2>
+  const quem = id => primeiroNome(equipe.find(u => u.id === id)?.nome) || (supervisao ? '—' : 'Você')
+  const abertas = dif.filter(d => d.status === 'aberta')
+  return <>
+    <section><h2>Inovações e aperfeiçoamentos</h2>
+      {inov.length ? <table><tbody><tr><th>Quem</th><th>O quê</th><th>Quando</th><th>Situação</th></tr>
+        {inov.map(x => <tr key={x.id}><td>{quem(x.usuario_id)}</td><td>{x.titulo}{x.descricao && <div className="mu">{x.descricao}</div>}</td><td>{fmt(x.criado_em).slice(0, 5)}</td>
+          <td><select value={x.status} onChange={e => statusInov(x.id, e.target.value)} style={{ fontSize: 12, padding: '1px 4px' }}>{STATUS_INOV.map(s => <option key={s}>{s}</option>)}</select></td></tr>)}
+      </tbody></table> : <p className="mu">Nenhuma registrada.</p>}
+    </section>
+    <section><h2>Pontos de dificuldade em aberto · {abertas.length}</h2>
+      {abertas.map(d => <div key={d.id} className="r" style={{ '--c': '#B23B2E' }}><div className="tt"><label style={{ fontWeight: 600 }}><input type="checkbox" title="Marcar como resolvida" onChange={() => resolver(d.id, true)} /> {d.titulo}</label><small>{(d.tarefa || '').replace(/^Registrado para:\s*/i, '') || quem(d.usuario_id)}</small></div>{d.descricao && <div className="st">{d.descricao}</div>}</div>)}
+      {!abertas.length && <p className="mu">Nenhuma em aberto.</p>}
+      {dif.some(d => d.status === 'resolvida') && <details><summary className="mu">Resolvidas ({dif.filter(d => d.status === 'resolvida').length})</summary>
+        {dif.filter(d => d.status === 'resolvida').map(d => <div key={d.id} className="note bom"><label><input type="checkbox" checked onChange={() => resolver(d.id, false)} /> {d.titulo}</label> <small className="mu">resolvida em {fmt(d.resolvida_em)}</small></div>)}</details>}
+    </section>
+  <div className="g2">
+    <section><h2>Registrar inovação</h2>
       <input style={{ width: '100%', marginBottom: 6 }} placeholder="O que você criou ou está criando" value={fi.titulo} onChange={e => setFi({ ...fi, titulo: e.target.value })} />
       <textarea rows={2} style={{ width: '100%', marginBottom: 6 }} placeholder="Como funciona (opcional)" value={fi.descricao} onChange={e => setFi({ ...fi, descricao: e.target.value })} />
       <input style={{ width: '100%', marginBottom: 6 }} placeholder="Benefício (opcional)" value={fi.beneficio} onChange={e => setFi({ ...fi, beneficio: e.target.value })} />
       <input style={{ width: '100%', marginBottom: 6 }} placeholder="O que precisa para avançar (opcional)" value={fi.precisa} onChange={e => setFi({ ...fi, precisa: e.target.value })} />
       <div className="row"><select value={fi.status} onChange={e => setFi({ ...fi, status: e.target.value })}>{STATUS_INOV.map(s => <option key={s}>{s}</option>)}</select><button className="btn-n" onClick={addInov}>Registrar</button></div>
-      {inov.map(x => <div key={x.id} className={'note' + (x.status === 'Em uso' ? ' bom' : '')}>
-        <b>{x.titulo}</b> <select value={x.status} onChange={e => statusInov(x.id, e.target.value)} style={{ fontSize: 12, padding: '1px 4px' }}>{STATUS_INOV.map(s => <option key={s}>{s}</option>)}</select>
-        {x.descricao && <><br />{x.descricao}</>}{x.beneficio && <><br /><i>Benefício:</i> {x.beneficio}</>}{x.precisa && <><br /><i>Precisa para avançar:</i> {x.precisa}</>}
-        <br /><small className="mu">{fmt(x.criado_em)}</small></div>)}
     </section>
-    <section><h2>Dificuldades · {dif.filter(d => d.status === 'aberta').length} em aberto</h2>
+    <section><h2>Registrar dificuldade</h2>
       <input style={{ width: '100%', marginBottom: 6 }} placeholder="O que está travando" value={fd.titulo} onChange={e => setFd({ ...fd, titulo: e.target.value })} />
       <input style={{ width: '100%', marginBottom: 6 }} placeholder="Em qual tarefa (opcional)" value={fd.tarefa} onChange={e => setFd({ ...fd, tarefa: e.target.value })} />
       <textarea rows={2} style={{ width: '100%', marginBottom: 6 }} placeholder="Detalhes (opcional)" value={fd.descricao} onChange={e => setFd({ ...fd, descricao: e.target.value })} />
       <div className="row"><button className="btn-n" onClick={addDif}>Registrar</button></div>
-      {dif.filter(d => d.status === 'aberta').map(d => <div key={d.id} className="note al"><label><input type="checkbox" onChange={() => resolver(d.id, true)} /> <b>{d.titulo}</b></label>{d.tarefa && <> · {d.tarefa}</>}{d.descricao && <><br />{d.descricao}</>}<br /><small className="mu">desde {fmt(d.criado_em)}</small></div>)}
-      {dif.some(d => d.status === 'resolvida') && <details><summary className="mu">Resolvidas ({dif.filter(d => d.status === 'resolvida').length})</summary>
-        {dif.filter(d => d.status === 'resolvida').map(d => <div key={d.id} className="note bom"><label><input type="checkbox" checked onChange={() => resolver(d.id, false)} /> {d.titulo}</label> <small className="mu">resolvida em {fmt(d.resolvida_em)}</small></div>)}</details>}
     </section>
   </div>
+  </>
 }
 
 // ── Artefatos e tarefas agendadas (todos podem incluir) ──
@@ -358,7 +421,14 @@ function Artefatos({ aviso }) {
     <tr><th>Nome</th><th>Para que serve</th>{tipo === 'tarefa agendada' && <th>Quando roda</th>}<th>Situação</th></tr>
     {l.map(x => <tr key={x.id}><td>{x.link ? <a href={x.link} target="_blank" rel="noreferrer">{x.nome}</a> : x.nome}</td><td>{x.objetivo}</td>{tipo === 'tarefa agendada' && <td>{x.frequencia}</td>}<td>{x.status}</td></tr>)}
   </tbody></table> : <p className="mu">Nenhum cadastrado.</p> }
+  const ag = lista.filter(x => x.tipo === 'tarefa agendada'), ativa = x => /ativ/i.test(x.status || '')
+  const pausadas = ag.filter(x => /pausad/i.test(x.status || ''))
   return <>
+    <div className="kp" style={{ marginBottom: 16 }}>
+      <div className="k ok"><b>{ag.filter(ativa).length}</b><span>tarefas agendadas ativas</span><i>{ag.filter(ativa).map(x => x.nome).join(' · ')}</i></div>
+      <div className="k"><b>{lista.filter(x => x.tipo === 'artefato').length}</b><span>artefatos</span></div>
+      <div className={'k ' + (pausadas.length ? 'al' : 'ok')}><b>{pausadas.length}</b><span>tarefas agendadas pausadas</span><i>{pausadas.map(x => x.nome).join(' · ') || 'nenhuma'}</i></div>
+    </div>
     <section><h2>Tarefas agendadas</h2>{tabela('tarefa agendada')}</section>
     <section><h2>Artefatos</h2>{tabela('artefato')}</section>
     {<section><h2>Incluir</h2>
