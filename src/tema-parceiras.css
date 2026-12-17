@@ -79,8 +79,8 @@
 }
 [data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) .page-title,
 [data-theme="parceiras"] .cd-page > h1:first-child { color: #F6F4EF; }
-[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) p,
-[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) [style*="text-muted"] { color: rgba(246,244,239,0.75) !important; }
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) p:not([style*="surface"] *),
+[data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) [style*="text-muted"]:not(button):not([style*="surface"] *) { color: rgba(246,244,239,0.75) !important; }
 [data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) [style*="var(--red)"] { color: #E8A79E !important; }
 [data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) svg:not(button svg) { stroke: #C9A55A; }
 [data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title) .btn-ghost { color: #F6F4EF; border-color: rgba(246,244,239,0.3); }
