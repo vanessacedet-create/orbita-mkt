@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
 import { supabase, getUsuarios } from '../lib/supabase'
 import { getTarefas } from '../lib/tarefas'
 import { useAuth } from '../context/AuthContext'
@@ -10,6 +11,7 @@ import { useAuth } from '../context/AuthContext'
 // "Solicitar atualização" registra um pedido que a rotina atende.
 
 const PERFIS_PARCEIRAS = ['supervisor_parceiras', 'analista_parceiras', 'estagiario_parceiras']
+const PERFIS_SUPERVISAO = ['administrador', 'gerente', 'supervisor_parceiras']
 const ABAS = [['resumo', 'Resumo'], ['metas', 'Metas'], ['livrarias', 'Livrarias'], ['ia', 'IA'], ['semana', 'Semana']]
 const STATUS_LOJA = { F: 'Funcionando', A: 'Em avaliação para fechar', C: 'Fechamento confirmado', X: 'Fechada' }
 
@@ -72,7 +74,13 @@ function calcMeta(meta, atual, ant, base, tri) {
 
 export default function PanoramaParceiras() {
   const { usuario } = useAuth()
-  const [aba, setAba] = useState('resumo')
+  const supervisao = PERFIS_SUPERVISAO.includes(usuario?.perfil)
+  const abas = ABAS.filter(([k]) => k !== 'ia' || supervisao)
+  const { aba: abaUrl } = useParams()
+  const navigate = useNavigate()
+  const aba = abas.some(([k]) => k === abaUrl) ? abaUrl : 'resumo'
+  const setAba = k => navigate('/panorama-parceiras/' + k)
+  const [ia, setIa] = useState(null)
   const [vendas, setVendas] = useState(null)
   const [lojasVendas, setLojasVendas] = useState([])
   const [statusLojas, setStatusLojas] = useState({})
@@ -122,8 +130,20 @@ export default function PanoramaParceiras() {
       }).sort((a, b) => (a.prazo || '9999').localeCompare(b.prazo || '9999'))
       setPendencias(lista)
     } catch (e) { /* tarefas indisponíveis: o bloco some */ }
+    if (PERFIS_SUPERVISAO.includes(usuario?.perfil)) {
+      try {
+        const [{ data: tar }, { data: inov }, { data: dif }, { data: us }] = await Promise.all([
+          supabase.from('ep_tarefas_catalogo').select('id,usuario_id,titulo,familia,frequencia,nivel,pc').eq('ativo', true),
+          supabase.from('ep_inovacoes').select('*').order('criado_em', { ascending: false }),
+          supabase.from('ep_dificuldades').select('*').order('criado_em', { ascending: false }),
+          getUsuarios(),
+        ])
+        const nomes = Object.fromEntries((us || []).map(u => [u.id, (u.nome || '').split(' ')[0]]))
+        setIa({ tarefas: tar || [], inov: (inov || []).map(x => ({ ...x, autor: nomes[x.usuario_id] })), dif: (dif || []).map(x => ({ ...x, autor: nomes[x.usuario_id] })) })
+      } catch (e) { setIa(null) }
+    }
     setCarregando(false)
-  }, [])
+  }, [usuario])
 
   useEffect(() => { carregar() }, [carregar])
   useEffect(() => { const i = setInterval(carregar, 60000); return () => clearInterval(i) }, [carregar])
@@ -199,14 +219,14 @@ export default function PanoramaParceiras() {
           {pedido && pedido.status === 'falhou' && <div>Última solicitação falhou: {pedido.mensagem}</div>}
         </div>
       </header>
-      <nav>{ABAS.map(([k, l]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{l}</button>)}</nav>
+      <nav>{abas.map(([k, l]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{l}</button>)}</nav>
       <main>
         {erro && <div className="note al">{erro}</div>}
         {carregando ? <p className="mu">Carregando…</p> : <>
-          {aba === 'resumo' && <Resumo g={g} S={S} tri={tri} pendencias={pendencias} semana={semana} irSemana={() => setAba('semana')} marcar={marcarSemana} />}
+          {aba === 'resumo' && <Resumo g={g} S={S} tri={tri} ia={supervisao ? ia : null} pendencias={pendencias} semana={semana} irSemana={() => setAba('semana')} marcar={marcarSemana} />}
           {aba === 'metas' && <Metas g={g} base={vendas?.base} metas={metas} tri={tri} salvar={salvarMetas} />}
           {aba === 'livrarias' && <Livrarias S={S} base={vendas?.base} mudar={mudarStatus} />}
-          {aba === 'ia' && <IA />}
+          {aba === 'ia' && supervisao && <IA ia={ia} />}
           {aba === 'semana' && <Semana itens={semana} add={addSemana} marcar={marcarSemana} apagar={apagarSemana} />}
         </>}
       </main>
@@ -215,8 +235,10 @@ export default function PanoramaParceiras() {
 }
 
 // ── Resumo ──
-function Resumo({ g, S, tri, pendencias, semana, irSemana, marcar }) {
+function Resumo({ g, S, tri, ia, pendencias, semana, irSemana, marcar }) {
   if (!g) return <SemDados />
+  const a = ia && ia.tarefas.length ? statsIA(ia.tarefas) : null
+  const inovIA = ia ? ia.inov.filter(x => x.status === 'Em uso' || x.status === 'Em teste') : []
   const lvAl = g.lv.proj < g.lv.meta || g.lv.varAno < 0
   const edAl = g.ed.proj < g.ed.meta || g.ed.varAno < 0
   const bons = [], atr = []
@@ -240,6 +262,7 @@ function Resumo({ g, S, tri, pendencias, semana, irSemana, marcar }) {
       <div className={'k' + (edAl ? ' al' : '')}><b>{p2(g.ed.pct)}%</b><span>meta do {tri.q}º tri · livros das editoras parceiras</span><i>{nf(g.ed.atual)} de {nf(g.ed.meta)} · {pf(g.ed.varAno)} vs. ano anterior</i></div>
       <div className={'k' + (lvAl ? ' al' : '')}><b>{p2(g.lv.pct)}%</b><span>meta do {tri.q}º tri · livros nas livrarias parceiras</span><i>{nf(g.lv.atual)} de {nf(g.lv.meta)} · {pf(g.lv.varAno)} vs. ano anterior</i></div>
       <div className={'k' + (lvAl ? ' al' : '')}><b>{nf(g.lv.porDia)}/dia</b><span>livros nas livrarias até o fim do trimestre para bater a meta</span><i>faltam {nf(g.lv.falta)} em {g.lv.restam} dias · editoras: {nf(g.ed.porDia)}/dia</i></div>
+      {a && <div className="k"><b>{a.c.A + a.c.P} de {a.n}</b><span>tarefas com uso de IA (total ou parcial)</span><i>{a.c.A} automatizadas · {a.c.P} parciais · {a.c.N} sem IA</i></div>}
     </div>
     <section><h2>O que vai bem</h2>{bons.length ? bons.map((b, i) => <div key={i} className="note bom">{b}</div>) : <p className="mu">Nada a destacar nesta atualização.</p>}</section>
     <section><h2>Onde há atrito</h2>{atr.length ? atr.map((a, i) => <div key={i} className={'note' + (a.al ? ' al' : '')}>{a.t}</div>) : <p className="mu">Nenhum atrito nas vendas.</p>}</section>
@@ -247,6 +270,7 @@ function Resumo({ g, S, tri, pendencias, semana, irSemana, marcar }) {
       {pendencias.slice(0, 8).map(p => <div key={p.id} className="note al"><b>{p.titulo}</b> · {p.atrasada ? `atrasada desde ${fmt(p.prazo)}` : 'urgente'}{p.pessoas.length ? ` · ${p.pessoas.join(', ')}` : ''}</div>)}
       {pendencias.length > 8 && <details><summary>Mais {pendencias.length - 8}</summary>{pendencias.slice(8).map(p => <div key={p.id} className="note al"><b>{p.titulo}</b> · {p.atrasada ? `atrasada desde ${fmt(p.prazo)}` : 'urgente'}{p.pessoas.length ? ` · ${p.pessoas.join(', ')}` : ''}</div>)}</details>}
     </section>}
+    {inovIA.length > 0 && <section><h2>Inovações IA · {inovIA.length}</h2>{inovIA.slice(0, 6).map(x => <div key={x.id} className="note bom"><b>{x.titulo}</b> · {x.status}{x.autor ? ` · ${x.autor}` : ''}{x.beneficio ? <><br /><i>Benefício:</i> {x.beneficio}</> : null}</div>)}</section>}
     {casos.length > 0 && <section><h2>Casos para discutir</h2>{casos.map(w => <ItemSemana key={w.id} w={w} marcar={marcar} />)}<p className="mu"><button className="btn-l" onClick={irSemana}>Ver e registrar na aba Semana →</button></p></section>}
   </>
 }
@@ -316,12 +340,50 @@ function Livrarias({ S, base, mudar }) {
   </>
 }
 
-// ── IA (dados virão das áreas de tarefas e automação do Órbita) ──
-function IA() {
-  return <section><h2>IA e automação</h2>
-    <p className="mu">Esta aba vai mostrar as iniciativas da equipe, as sugestões para as próximas automações, o nível de automação com IA, a tabela por família e as listas de tarefas automatizadas, parciais e não iniciadas.</p>
-    <p className="mu">Os dados virão das áreas de tarefas e de automação do próprio Órbita, que ainda serão construídas. Até lá, a aba fica vazia e o Resumo não mostra o bloco de IA.</p>
-  </section>
+// ── IA (dados da sessão Rotina e IA; visível só para a supervisão) ──
+const COR_IA = { A: '#8A6A1F', P: '#C27C12', N: '#B23B2E' }
+function nivelPN(t) { return t.nivel === 'a' ? 'A' : t.nivel === 'i' ? 'P' : 'N' }
+function statsIA(tarefas) {
+  const c = { A: 0, P: 0, N: 0 }; let w = 0
+  tarefas.forEach(t => { const k = nivelPN(t); c[k]++; w += k === 'A' ? 1 : k === 'P' ? ((t.pc ?? 50) / 100) : 0 })
+  return { c, n: tarefas.length, idx: tarefas.length ? w / tarefas.length * 100 : 0 }
+}
+function IA({ ia }) {
+  if (!ia) return <section><p className="mu">Carregando…</p></section>
+  const T = ia.tarefas
+  if (!T.length) return <section><h2>IA e automação</h2><p className="mu">Ainda não há tarefas cadastradas na sessão Rotina e IA. Os números aparecem aqui assim que a equipe preencher "Minhas tarefas".</p></section>
+  const a = statsIA(T), w = k => a.c[k] / a.n * 100
+  const fams = {}; T.forEach(t => { const f = t.familia || 'Sem família'; (fams[f] = fams[f] || { A: 0, P: 0, N: 0, l: [] }); fams[f][nivelPN(t)]++; fams[f].l.push(t) })
+  const famRows = Object.entries(fams).sort((x, y) => ((y[1].A + y[1].P / 2) / y[1].l.length) - ((x[1].A + x[1].P / 2) / x[1].l.length))
+  const lst = k => T.filter(t => nivelPN(t) === k).map(t => <tr key={t.id}><td>{t.titulo}{k === 'P' && t.pc != null ? <small> ({t.pc}%)</small> : null}</td><td>{t.familia || '—'}</td><td>{t.frequencia || '—'}</td></tr>)
+  const sug = T.filter(t => nivelPN(t) === 'N' && /di[aá]ri|semanal|semana/i.test(t.frequencia || ''))
+  const ord = ['Em uso', 'Em teste', 'Em desenvolvimento', 'Ideia']
+  const inov = ia.inov.slice().sort((x, y) => ord.indexOf(x.status) - ord.indexOf(y.status))
+  const difAb = ia.dif.filter(d => d.status === 'aberta')
+  const cab = <tr><th>Tarefa</th><th>Família</th><th>Frequência</th></tr>
+  return <>
+    <section><h2>Iniciativas e inovações da equipe · {inov.length}</h2>
+      <p className="mu">{ord.map(k => inov.filter(x => x.status === k).length + ' ' + k.toLowerCase()).join(' · ')}</p>
+      {inov.length ? inov.map(x => <div key={x.id} className={'note' + (x.precisa ? ' al' : '')}><b>{x.titulo}</b> · {x.status}{x.autor ? ` · ${x.autor}` : ''}{x.descricao ? <><br />{x.descricao}</> : null}{x.beneficio ? <><br /><i>Benefício:</i> {x.beneficio}</> : null}{x.precisa ? <><br /><i>Precisa para avançar:</i> {x.precisa}</> : null}</div>) : <p className="mu">Nenhuma registrada.</p>}
+    </section>
+    {sug.length > 0 && <section><h2>Sugestões para as próximas automações</h2><div className="note">Priorize tarefas <b>diárias ou semanais</b> ainda sem IA: {sug.slice(0, 8).map(t => t.titulo).join('; ')}. Somam o maior tempo recorrente.</div></section>}
+    <section><h2>Nível de automação com IA · {a.n} tarefas</h2>
+      <div style={{ display: 'flex', height: 22, borderRadius: 6, overflow: 'hidden', fontSize: 12, color: '#fff' }}>
+        {['A', 'P', 'N'].map(k => a.c[k] ? <div key={k} style={{ width: w(k) + '%', background: COR_IA[k], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{a.c[k]} {k === 'A' ? 'automatizadas' : k === 'P' ? 'parciais' : 'sem IA'}</div> : null)}
+      </div>
+      <p className="mu">Índice de automação: <b>{p2(a.idx)}%</b> (cadastro da equipe em "Minhas tarefas"; parciais pelo % informado, 50% quando não informado).</p>
+      <h3>Por família (das mais automatizadas para as menos)</h3>
+      <table><tbody><tr><th>Família</th><th className="n">Tarefas</th><th>Automatizada · parcial · sem IA</th><th className="n">Sem IA</th></tr>
+        {famRows.map(([f, o]) => <tr key={f}><td>{f}</td><td className="n">{o.l.length}</td><td><div style={{ display: 'flex', height: 14, borderRadius: 6, overflow: 'hidden' }}>{['A', 'P', 'N'].map(k => o[k] ? <div key={k} style={{ width: o[k] / o.l.length * 100 + '%', background: COR_IA[k] }} /> : null)}</div></td><td className="n">{o.N}</td></tr>)}
+      </tbody></table>
+    </section>
+    <section><h2>Automatizadas ({a.c.A})</h2><table><tbody>{cab}{lst('A')}</tbody></table></section>
+    <section><h2>Parciais ({a.c.P})</h2><table><tbody>{cab}{lst('P')}</tbody></table></section>
+    <section><h2>Não iniciadas ({a.c.N})</h2><table><tbody>{cab}{lst('N')}</tbody></table></section>
+    <section><h2>Dificuldades registradas · {difAb.length} em aberto</h2>
+      {difAb.length ? difAb.map(d => <div key={d.id} className="note al"><b>{d.titulo}</b>{d.tarefa ? ` · ${d.tarefa}` : ''}{d.autor ? ` · ${d.autor}` : ''} · desde {fmt(d.criado_em)}</div>) : <p className="mu">Nenhuma em aberto.</p>}
+    </section>
+  </>
 }
 
 // ── Semana ──
