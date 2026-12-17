@@ -62,7 +62,7 @@
 
 /* Área de conteúdo: a margem passa para dentro da área que rola, para o cabeçalho ir de borda a borda */
 [data-theme="parceiras"] .main-content { padding: 0; }
-[data-theme="parceiras"] .main-content > div:last-child { padding: 36px 40px; }
+[data-theme="parceiras"] .main-content > div:last-child { padding: 36px 40px; overflow-x: hidden !important; }
 
 /* Cabeçalho das páginas (faixa azul-marinho de borda a borda) */
 [data-theme="parceiras"] .main-content > div:last-child > div > div:first-child:has(h1.page-title),
