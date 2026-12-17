@@ -290,6 +290,7 @@ function Pessoa({ u }) {
     <div className="tt">{x.titulo} <small>{x.fs != null ? <>{f1(x.fs)}×/sem observada{dots(x.fs)}</> : 'sem registro'} · declarada: {x.frequencia || '—'}</small></div>
     {x.como && <div className="d">{x.como}</div>}
     <div className="st">{x.n !== 'n' && <><b>Quanto a IA faz:</b> {x.pcTxt} · <b>Ferramenta:</b> {x.ftTxt}</>}{x.tk && <> · <b>Tokens:</b> {x.tk}</>}{x.auto && <> · <b>No artefato:</b> {x.auto}</>}</div>
+    {x.potencial && <div className="d" style={{ color: 'var(--g)' }}><b>Potencial de automação:</b> {x.potencial}</div>}
     {x.nota && <div className="dv">{x.nota}</div>}
   </div>
   return <>
@@ -378,12 +379,12 @@ function Inovacoes({ pessoa, aviso, supervisao, equipe }) {
   return <>
     <section><h2>Inovações e aperfeiçoamentos</h2>
       {inov.length ? <table><tbody><tr><th>Quem</th><th>O quê</th><th>Quando</th><th>Situação</th></tr>
-        {inov.map(x => <tr key={x.id}><td>{quem(x.usuario_id)}</td><td>{x.titulo}{x.descricao && <div className="mu">{x.descricao}</div>}</td><td>{fmt(x.criado_em).slice(0, 5)}</td>
-          <td><select value={x.status} onChange={e => statusInov(x.id, e.target.value)} style={{ fontSize: 12, padding: '1px 4px' }}>{STATUS_INOV.map(s => <option key={s}>{s}</option>)}</select></td></tr>)}
+        {inov.map(x => <tr key={x.id}><td>{quem(x.usuario_id)}</td><td>{x.titulo}{x.descricao && !/^Situa[cç][aã]o registrada:/i.test(x.descricao) && <div className="mu">{x.descricao}</div>}</td><td>{fmt(x.criado_em).slice(0, 5)}</td>
+          <td>{/^Situa[cç][aã]o registrada:/i.test(x.descricao || '') && <div>{x.descricao.replace(/^Situa[cç][aã]o registrada:\s*/i, '')}</div>}<select value={x.status} onChange={e => statusInov(x.id, e.target.value)} style={{ fontSize: 12, padding: '1px 4px' }}>{STATUS_INOV.map(s => <option key={s}>{s}</option>)}</select></td></tr>)}
       </tbody></table> : <p className="mu">Nenhuma registrada.</p>}
     </section>
     <section><h2>Pontos de dificuldade em aberto · {abertas.length}</h2>
-      {abertas.map(d => <div key={d.id} className="r" style={{ '--c': '#B23B2E' }}><div className="tt"><label style={{ fontWeight: 600 }}><input type="checkbox" title="Marcar como resolvida" onChange={() => resolver(d.id, true)} /> {d.titulo}</label><small>{(d.tarefa || '').replace(/^Registrado para:\s*/i, '') || quem(d.usuario_id)}</small></div>{d.descricao && <div className="st">{d.descricao}</div>}</div>)}
+      {abertas.map(d => <div key={d.id} className="r" style={{ '--c': '#B23B2E' }}><div className="tt"><label style={{ fontWeight: 600 }}><input type="checkbox" title="Marcar como resolvida" onChange={() => resolver(d.id, true)} /> {d.titulo}</label><small>{/^Registrado para:/i.test(d.descricao || '') ? d.descricao.replace(/^Registrado para:\s*/i, '') : quem(d.usuario_id)}</small></div>{(d.tarefa || (d.descricao && !/^Registrado para:/i.test(d.descricao))) && <div className="st">{[d.tarefa, /^Registrado para:/i.test(d.descricao || '') ? '' : d.descricao].filter(Boolean).join(' · ')}</div>}</div>)}
       {!abertas.length && <p className="mu">Nenhuma em aberto.</p>}
       {dif.some(d => d.status === 'resolvida') && <details><summary className="mu">Resolvidas ({dif.filter(d => d.status === 'resolvida').length})</summary>
         {dif.filter(d => d.status === 'resolvida').map(d => <div key={d.id} className="note bom"><label><input type="checkbox" checked onChange={() => resolver(d.id, false)} /> {d.titulo}</label> <small className="mu">resolvida em {fmt(d.resolvida_em)}</small></div>)}</details>}

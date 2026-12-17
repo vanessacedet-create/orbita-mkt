@@ -137,7 +137,7 @@ export default function PanoramaParceiras() {
     if (PERFIS_SUPERVISAO.includes(usuario?.perfil)) {
       try {
         const [{ data: tar }, { data: inov }, { data: dif }, us, { data: rel }] = await Promise.all([
-          supabase.from('ep_tarefas_catalogo').select('id,usuario_id,titulo,familia,frequencia,nivel,pc,ferramenta,observacao,ocorrencias_hist').eq('ativo', true),
+          supabase.from('ep_tarefas_catalogo').select('id,usuario_id,titulo,familia,frequencia,nivel,pc,ferramenta,observacao,ocorrencias_hist,potencial').eq('ativo', true),
           supabase.from('ep_inovacoes').select('*').order('criado_em', { ascending: false }),
           supabase.from('ep_dificuldades').select('*').order('criado_em', { ascending: false }),
           getUsuarios(),
@@ -404,6 +404,7 @@ function IA({ ia }) {
       <div className="k"><b>{c.i + c.a}</b><span>tarefas já rodam com IA</span><i>{pctIA(c.i + c.a, c.t)} das {c.t} mapeadas</i></div>
       <div className="k"><b>{ia.inov.length}</b><span>inovações e aperfeiçoamentos registrados</span><i><a href="/rotina-ia-parceiras">ver lista em Rotina e IA</a></i></div>
       <div className="k al"><b>{c.a}</b><span>{c.a === 1 ? 'tarefa realmente automatizada' : 'tarefas realmente automatizadas'}</span><i>{autos.map(t => `${t.titulo} (${t.p})`).join(' · ') || 'nenhuma ainda'}</i></div>
+      {all.some(t => t.potencial) && <div className="k"><b>{all.filter(t => t.potencial).length}</b><span>tarefas que podem ser automatizadas</span><i>{all.filter(t => /100%/.test(t.potencial || '')).length} delas com potencial de 100%</i></div>}
       {top && top.v > 0 && <div className="k al"><b>{f1(top.v)} mi</b><span>maior gasto de tokens registrado</span><i>{top.t.titulo} · {top.t.p}</i></div>}
     </div>
     <section><h2>Nível de IA por pessoa</h2>
