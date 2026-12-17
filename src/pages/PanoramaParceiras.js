@@ -385,7 +385,7 @@ function statsIA(tarefas) {
 function IA({ ia }) {
   if (!ia) return <section><p className="mu">Carregando…</p></section>
   const T = ia.tarefas
-  if (!T.length) return <section><h2>IA e automação</h2><p className="mu">Ainda não há tarefas cadastradas na sessão Rotina e IA. Os números aparecem aqui assim que a equipe preencher "Minhas tarefas".</p></section>
+  if (!T.length) return <section><h2>IA e automação</h2><p className="mu">Ainda não há tarefas cadastradas na sessão Rotina e IA. Os números aparecem aqui assim que a equipe salvar os primeiros relatos do dia.</p></section>
   const a = statsIA(T), w = k => a.c[k] / a.n * 100
   const fams = {}; T.forEach(t => { const f = t.familia || 'Sem família'; (fams[f] = fams[f] || { A: 0, P: 0, N: 0, l: [] }); fams[f][nivelPN(t)]++; fams[f].l.push(t) })
   const famRows = Object.entries(fams).sort((x, y) => ((y[1].A + y[1].P / 2) / y[1].l.length) - ((x[1].A + x[1].P / 2) / x[1].l.length))
@@ -405,7 +405,7 @@ function IA({ ia }) {
       <div style={{ display: 'flex', height: 22, borderRadius: 6, overflow: 'hidden', fontSize: 12, color: '#fff' }}>
         {['A', 'P', 'N'].map(k => a.c[k] ? <div key={k} style={{ width: w(k) + '%', background: COR_IA[k], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{a.c[k]} {k === 'A' ? 'automatizadas' : k === 'P' ? 'parciais' : 'sem IA'}</div> : null)}
       </div>
-      <p className="mu">Índice de automação: <b>{p2(a.idx)}%</b> (cadastro da equipe em "Minhas tarefas"; parciais pelo % informado, 50% quando não informado).</p>
+      <p className="mu">Índice de automação: <b>{p2(a.idx)}%</b> (tarefas que a equipe relatou, com o uso de IA do relato mais recente; parciais pelo % informado, 50% quando não informado).</p>
       <h3>Por família (das mais automatizadas para as menos)</h3>
       <table><tbody><tr><th>Família</th><th className="n">Tarefas</th><th>Automatizada · parcial · sem IA</th><th className="n">Sem IA</th></tr>
         {famRows.map(([f, o]) => <tr key={f}><td>{f}</td><td className="n">{o.l.length}</td><td><div style={{ display: 'flex', height: 14, borderRadius: 6, overflow: 'hidden' }}>{['A', 'P', 'N'].map(k => o[k] ? <div key={k} style={{ width: o[k] / o.l.length * 100 + '%', background: COR_IA[k] }} /> : null)}</div></td><td className="n">{o.N}</td></tr>)}

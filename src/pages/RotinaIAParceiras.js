@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase, getUsuarios } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 
@@ -10,7 +10,7 @@ const PERFIS_SUPERVISAO = ['administrador', 'gerente', 'supervisor_parceiras']
 const PERFIS_PARCEIRAS = ['supervisor_parceiras', 'analista_parceiras', 'estagiario_parceiras']
 const NIVEL = { n: 'Sem IA', i: 'Com IA', a: 'Automatizada' }
 const STATUS_INOV = ['Ideia', 'Em desenvolvimento', 'Em teste', 'Em uso']
-const ABAS = [['relato', 'Relato do dia'], ['tarefas', 'Minhas tarefas'], ['inovacoes', 'Inovações e dificuldades'], ['artefatos', 'Artefatos e tarefas agendadas']]
+const ABAS = [['relato', 'Relato do dia'], ['inovacoes', 'Inovações e dificuldades'], ['artefatos', 'Artefatos e tarefas agendadas']]
 
 const CSS = `
 .rti{--t:#B23B2E;--o:#C27C12;--g:#8A6A1F;--n:#202938;--bg:#F6F4EF;--hl:#F8F4E9;--ln:#E3DCCD;--mu:#6E6658;--ok:#6F7A4E;background:var(--bg);color:var(--n);min-height:100%;font:15px/1.45 "Segoe UI",system-ui,sans-serif}
@@ -30,6 +30,8 @@ const CSS = `
 .rti .btn-l{background:transparent;color:var(--mu);border:0;padding:2px 6px;cursor:pointer;font:inherit}
 .rti .note{background:var(--hl);border-left:4px solid var(--o);padding:8px 12px;border-radius:4px;font-size:13.5px;margin:8px 0}.rti .note.al{border-left-color:var(--t)}.rti .note.bom{border-left-color:var(--ok)}
 .rti .mu{color:var(--mu);font-size:13px}
+.rti details.guia{background:var(--hl);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;margin-bottom:12px}.rti details.guia summary{cursor:pointer;font-weight:600;color:var(--n)}.rti details.guia ol{margin:8px 0 4px 18px;padding:0}.rti details.guia li{margin:4px 0}
+.rti pre.modelo{background:#fff;border:1px solid var(--ln);border-radius:6px;padding:8px 10px;white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;margin:6px 0}
 .rti .g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:860px){.rti .g2{grid-template-columns:1fr}}
 `
 
@@ -70,7 +72,7 @@ export default function RotinaIAParceiras() {
         {erro && <div className="note al">{erro}</div>}
         {ok && <div className="note bom">{ok}</div>}
         {pessoa && aba === 'relato' && <Relato pessoa={pessoa} aviso={aviso} />}
-        {pessoa && aba === 'tarefas' && <Tarefas pessoa={pessoa} aviso={aviso} />}
+        {/* aba "Minhas tarefas" retirada da tela em 17/12/2026: a lista de rotina agora se forma pelos relatos; os dados continuam guardados */}
         {pessoa && aba === 'inovacoes' && <Inovacoes pessoa={pessoa} aviso={aviso} />}
         {aba === 'artefatos' && <Artefatos aviso={aviso} />}
       </main>
@@ -79,7 +81,43 @@ export default function RotinaIAParceiras() {
 }
 
 // ── Relato do dia ──
-const ITEM_VAZIO = { tarefa_id: '', tarefa_texto: '', minutos: '', nivel: 'n', pc: '', ferramenta: '', tokens: '', nota: '' }
+const ITEM_VAZIO = { tarefa_id: '', tarefa_texto: '', familia: '', minutos: '', nivel: 'n', pc: '', ferramenta: '', tokens: '', nota: '' }
+const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+const MODELO = `Data: 17/12/2026
+Tarefa | Família | Minutos | Uso de IA | % que a IA fez | Ferramenta | Tokens | Nota
+Arte de stories da Benedictus | Criativo | 40 | Com IA | 70 | Claude, Canva | 8400000 | refeita uma vez
+Responder WhatsApp das editoras | Atendimento | 60 | Sem IA | | | |
+Observações: dia com muitas demandas de promoção`
+const PROMPT_SKILL = `Ao final do meu dia, monte o meu relato para o Órbita (Rotina e IA) exatamente neste formato, sem nenhum texto antes ou depois:
+
+${MODELO}
+
+Regras:
+- Uma linha por tarefa feita no dia, campos separados por " | ", sempre na mesma ordem.
+- Uso de IA: escreva só "Sem IA", "Com IA" ou "Automatizada" (roda sozinha, sem mão humana).
+- % que a IA fez: só número de 0 a 100; vazio quando for Sem IA.
+- Tokens: só números, sem pontos; use o total equivalente; vazio quando não souber (nunca estime).
+- Minutos: tempo aproximado gasto por mim na tarefa; vazio quando não souber.
+- Família: Criativo, Livrarias, Promoções, Ciclo do livro, Atendimento, Editoras, Canais, Marketing, Dados, Sistema e processos ou Gestão.
+- Use sempre o mesmo nome para a mesma tarefa em dias diferentes.
+- A linha "Observações:" é opcional.`
+function lerResumo(texto) {
+  const nivelDe = v => { const n = norm(v); return n.startsWith('auto') ? 'a' : (n.startsWith('com') || n === 'ia' || n.startsWith('parcial')) ? 'i' : 'n' }
+  const num = v => String(v || '').replace(/[^\d]/g, '')
+  let data = null; const obs = []; const itens = []
+  String(texto || '').split(/\r?\n/).forEach(l => {
+    const linha = l.replace(/^[\s\-*•]+/, '').trim(); if (!linha) return
+    const md = linha.match(/^data\s*:\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)
+    if (md) { data = `${md[3]}-${md[2].padStart(2, '0')}-${md[1].padStart(2, '0')}`; return }
+    const mo = linha.match(/^observa[cç][oõ]es\s*:\s*(.*)$/i); if (mo) { obs.push(mo[1]); return }
+    if (!linha.includes('|')) return
+    const c = linha.replace(/^\|/, '').replace(/\|$/, '').split('|').map(x => x.trim())
+    if (!c[0] || norm(c[0]) === 'tarefa' || /^[-:\s]+$/.test(c[0])) return
+    const nivel = nivelDe(c[3]); const pc = num(c[4])
+    itens.push({ ...ITEM_VAZIO, tarefa_texto: c[0], familia: c[1] || '', minutos: num(c[2]), nivel, pc: nivel === 'n' || pc === '' ? '' : String(Math.min(100, +pc)), ferramenta: c[5] || '', tokens: num(c[6]), nota: c.slice(7).filter(Boolean).join(' | ') })
+  })
+  return { data, obs: obs.join(' '), itens }
+}
 function Relato({ pessoa, aviso }) {
   const [data, setData] = useState(hoje())
   const [catalogo, setCatalogo] = useState([])
@@ -88,9 +126,12 @@ function Relato({ pessoa, aviso }) {
   const [itens, setItens] = useState([{ ...ITEM_VAZIO }])
   const [historico, setHistorico] = useState([])
   const [salvando, setSalvando] = useState(false)
+  const [colado, setColado] = useState('')
+  const [detalhes, setDetalhes] = useState(false)
+  const pendente = useRef(null)
 
   const carregar = useCallback(async () => {
-    const { data: cat } = await supabase.from('ep_tarefas_catalogo').select('id,titulo,nivel,pc,ferramenta').eq('usuario_id', pessoa).eq('ativo', true).order('titulo')
+    const { data: cat } = await supabase.from('ep_tarefas_catalogo').select('id,titulo,familia,nivel,pc,ferramenta').eq('usuario_id', pessoa).order('titulo')
     setCatalogo(cat || [])
     const { data: r } = await supabase.from('ep_relatos').select('id,observacoes').eq('usuario_id', pessoa).eq('data', data).maybeSingle()
     setRelatoId(r?.id || null); setObs(r?.observacoes || '')
@@ -101,17 +142,27 @@ function Relato({ pessoa, aviso }) {
     const { data: h } = await supabase.from('ep_relatos').select('id,data,observacoes,ep_relato_itens(tarefa_texto,minutos,nivel,tokens)').eq('usuario_id', pessoa).order('data', { ascending: false }).limit(15)
     setHistorico(h || [])
   }, [pessoa, data])
-  useEffect(() => { carregar() }, [carregar])
+  useEffect(() => { carregar().then(() => { const p = pendente.current; if (p) { pendente.current = null; setItens(p.itens); if (p.obs) setObs(p.obs); setDetalhes(true) } }) }, [carregar])
 
   const mudar = (i, campo, valor) => setItens(l => l.map((it, j) => {
     if (j !== i) return it
     const novo = { ...it, [campo]: valor }
-    if (campo === 'tarefa_id' && valor) {
-      const c = catalogo.find(x => String(x.id) === String(valor))
-      if (c) Object.assign(novo, { tarefa_texto: c.titulo, nivel: c.nivel || 'n', pc: c.pc ?? '', ferramenta: c.ferramenta || '' })
+    if (campo === 'tarefa_texto') {
+      const c = catalogo.find(x => norm(x.titulo) === norm(valor))
+      novo.tarefa_id = c ? c.id : ''
+      if (c && !it.tarefa_id) Object.assign(novo, { familia: it.familia || c.familia || '', nivel: c.nivel || 'n', pc: c.pc ?? '', ferramenta: it.ferramenta || c.ferramenta || '' })
     }
     return novo
   }))
+
+  function aplicarResumo() {
+    const r = lerResumo(colado)
+    if (!r.itens.length) { aviso('Não encontrei tarefas no texto colado. Confira se cada tarefa está numa linha, com os campos separados por " | ".', true); return }
+    const itensLidos = r.itens.map(it => { const c = catalogo.find(x => norm(x.titulo) === norm(it.tarefa_texto)); return c ? { ...it, tarefa_id: c.id, tarefa_texto: c.titulo } : it })
+    if (r.data && r.data !== data) { pendente.current = { itens: itensLidos, obs: r.obs }; setData(r.data) }
+    else { setItens(itensLidos); if (r.obs) setObs(r.obs); setDetalhes(true) }
+    aviso(`Li ${itensLidos.length} tarefa(s)${r.data ? ' do dia ' + fmt(r.data) : ''}. Confira abaixo e clique em "Salvar relato".`)
+  }
 
   async function salvar() {
     const validos = itens.filter(i => (i.tarefa_texto || '').trim())
@@ -119,11 +170,18 @@ function Relato({ pessoa, aviso }) {
     setSalvando(true)
     try {
       // novas tarefas digitadas entram no catálogo da pessoa
+      // e a lista de rotina da pessoa passa a refletir o uso de IA mais recente de cada tarefa
       for (const it of validos) {
-        if (!it.tarefa_id) {
-          const { data: c, error } = await supabase.from('ep_tarefas_catalogo').insert([{ usuario_id: pessoa, titulo: it.tarefa_texto.trim(), nivel: it.nivel, pc: it.pc === '' ? null : +it.pc, ferramenta: it.ferramenta || null }]).select('id').single()
-          if (error) throw error
-          it.tarefa_id = c.id
+        const existente = it.tarefa_id ? catalogo.find(x => String(x.id) === String(it.tarefa_id)) : catalogo.find(x => norm(x.titulo) === norm(it.tarefa_texto))
+        const dados = { nivel: it.nivel, pc: it.pc === '' ? null : +it.pc, ferramenta: it.ferramenta || null }
+        if (it.familia) dados.familia = it.familia
+        if (existente) {
+          it.tarefa_id = existente.id
+          // se a lista de rotina não puder ser atualizada, o relato é salvo do mesmo jeito
+          await supabase.from('ep_tarefas_catalogo').update({ ...dados, ativo: true, atualizado_em: new Date().toISOString() }).eq('id', existente.id)
+        } else {
+          const { data: c } = await supabase.from('ep_tarefas_catalogo').insert([{ usuario_id: pessoa, titulo: it.tarefa_texto.trim(), ...dados }]).select('id').single()
+          if (c) it.tarefa_id = c.id
         }
       }
       // grava o relato inteiro numa operação só: ou salva tudo, ou nada muda
@@ -137,24 +195,47 @@ function Relato({ pessoa, aviso }) {
 
   return <>
     <section><h2>Relato do dia</h2>
+      <details className="guia"><summary>Como preencher (passo a passo)</summary>
+        <p style={{ margin: '8px 0 4px' }}><b>Jeito rápido, com a skill de IA:</b></p>
+        <ol>
+          <li>Na primeira vez, clique em <b>"Copiar instrução para a skill"</b> (no fim deste quadro) e cole no Claude ou na sua skill. A partir daí ela entrega o relato no formato que o Órbita lê.</li>
+          <li>Ao final do dia, peça à skill o seu relato para o Órbita.</li>
+          <li>Copie o texto que ela entregar, todas as linhas, da "Data:" até "Observações:".</li>
+          <li>Cole na caixa <b>"Colar resumo da IA"</b> e clique em <b>"Ler resumo"</b>. O dia e as tarefas aparecem sozinhos na tabela.</li>
+          <li>Confira as linhas: corrija o que estiver errado, apague o que não for do dia (✕) e acrescente o que faltou.</li>
+          <li>Clique em <b>"Salvar relato"</b>. Pronto.</li>
+        </ol>
+        <p style={{ margin: '8px 0 4px' }}><b>Jeito manual:</b> clique em "+ adicionar tarefa", escreva o nome da tarefa (o Órbita sugere as que você já relatou antes) e escolha o uso de IA. Família, minutos, % da IA, ferramenta, tokens e nota são opcionais e aparecem ao marcar "Mostrar detalhes".</p>
+        <p style={{ margin: '8px 0 4px' }}><b>Bom saber:</b></p>
+        <ul style={{ margin: '0 0 4px 18px', padding: 0 }}>
+          <li>Use sempre o mesmo nome para a mesma tarefa: é assim que o Órbita conta quantas vezes ela aparece.</li>
+          <li>Salvar de novo no mesmo dia substitui o relato daquele dia; o anterior fica guardado no histórico.</li>
+          <li>Para ver ou corrigir um dia passado, clique nele em "Últimos relatos" ou troque a data.</li>
+          <li>Tokens: só o número, sem pontos. Não sabe? Deixe vazio, nunca estime.</li>
+        </ul>
+        <p className="mu" style={{ marginTop: 8 }}>Formato que o Órbita lê:</p>
+        <pre className="modelo">{MODELO}</pre>
+        <button className="btn-n" onClick={() => { navigator.clipboard.writeText(PROMPT_SKILL).then(() => aviso('Instrução copiada. Cole no Claude ou na sua skill.')).catch(() => aviso('Não consegui copiar. Selecione o formato acima e copie com Ctrl+C.', true)) }}>Copiar instrução para a skill</button>
+      </details>
+      <textarea rows={4} style={{ width: '100%' }} placeholder="Colar resumo da IA: cole aqui o texto que a skill entregou" value={colado} onChange={e => setColado(e.target.value)} />
+      <div className="row" style={{ marginTop: 6 }}><button className="btn-n" disabled={!colado.trim()} onClick={aplicarResumo}>Ler resumo</button>{colado && <button className="btn-l" onClick={() => setColado('')}>limpar</button>}</div>
       <div className="row"><label>Dia<br /><input type="date" value={data} onChange={e => setData(e.target.value)} /></label>
-        <span className="mu">{relatoId ? 'Relato já registrado neste dia: as mudanças substituem o anterior.' : 'Novo relato.'}</span></div>
+        <span className="mu">{relatoId ? 'Relato já registrado neste dia: as mudanças substituem o anterior.' : 'Novo relato.'}</span>
+        <label className="mu" style={{ marginLeft: 'auto' }}><input type="checkbox" checked={detalhes} onChange={e => setDetalhes(e.target.checked)} /> Mostrar detalhes</label></div>
+      <datalist id="rti-tarefas">{catalogo.map(c => <option key={c.id} value={c.titulo} />)}</datalist>
       <table><tbody>
-        <tr><th>Tarefa</th><th>Minutos</th><th>Uso de IA</th><th>% que a IA fez</th><th>Ferramenta</th><th>Tokens</th><th>Nota</th><th></th></tr>
+        <tr><th>Tarefa</th><th>Uso de IA</th>{detalhes && <><th>Família</th><th>Minutos</th><th>% que a IA fez</th><th>Ferramenta</th><th>Tokens</th><th>Nota</th></>}<th></th></tr>
         {itens.map((it, i) => <tr key={i}>
-          <td style={{ minWidth: 220 }}>
-            <select value={it.tarefa_id || ''} onChange={e => mudar(i, 'tarefa_id', e.target.value)}>
-              <option value="">Tarefa nova (digite abaixo)</option>
-              {catalogo.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}
-            </select>
-            {!it.tarefa_id && <input style={{ marginTop: 4 }} placeholder="Nome da tarefa" value={it.tarefa_texto} onChange={e => mudar(i, 'tarefa_texto', e.target.value)} />}
-          </td>
-          <td style={{ width: 80 }}><input type="number" min="0" value={it.minutos} onChange={e => mudar(i, 'minutos', e.target.value)} /></td>
+          <td style={{ minWidth: 240 }}><input list="rti-tarefas" placeholder="Nome da tarefa" value={it.tarefa_texto} onChange={e => mudar(i, 'tarefa_texto', e.target.value)} /></td>
           <td style={{ width: 130 }}><select value={it.nivel} onChange={e => mudar(i, 'nivel', e.target.value)}>{Object.entries(NIVEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
-          <td style={{ width: 80 }}><input type="number" min="0" max="100" value={it.pc} disabled={it.nivel === 'n'} onChange={e => mudar(i, 'pc', e.target.value)} /></td>
-          <td style={{ width: 130 }}><input value={it.ferramenta} onChange={e => mudar(i, 'ferramenta', e.target.value)} placeholder="Claude, Canva…" /></td>
-          <td style={{ width: 110 }}><input value={it.tokens} onChange={e => mudar(i, 'tokens', e.target.value)} placeholder="—" /></td>
-          <td><input value={it.nota} onChange={e => mudar(i, 'nota', e.target.value)} /></td>
+          {detalhes && <>
+            <td style={{ width: 120 }}><input value={it.familia} onChange={e => mudar(i, 'familia', e.target.value)} placeholder="Criativo…" /></td>
+            <td style={{ width: 75 }}><input type="number" min="0" value={it.minutos} onChange={e => mudar(i, 'minutos', e.target.value)} /></td>
+            <td style={{ width: 75 }}><input type="number" min="0" max="100" value={it.pc} disabled={it.nivel === 'n'} onChange={e => mudar(i, 'pc', e.target.value)} /></td>
+            <td style={{ width: 120 }}><input value={it.ferramenta} onChange={e => mudar(i, 'ferramenta', e.target.value)} placeholder="Claude, Canva…" /></td>
+            <td style={{ width: 105 }}><input value={it.tokens} onChange={e => mudar(i, 'tokens', e.target.value)} placeholder="—" /></td>
+            <td><input value={it.nota} onChange={e => mudar(i, 'nota', e.target.value)} /></td>
+          </>}
           <td><button className="btn-l" title="Remover" onClick={() => setItens(l => l.length > 1 ? l.filter((_, j) => j !== i) : [{ ...ITEM_VAZIO }])}>✕</button></td>
         </tr>)}
       </tbody></table>
@@ -171,7 +252,8 @@ function Relato({ pessoa, aviso }) {
   </>
 }
 
-// ── Minhas tarefas ──
+// ── Minhas tarefas (fora da tela desde 17/12/2026; mantido para consulta futura) ──
+// eslint-disable-next-line no-unused-vars
 function Tarefas({ pessoa, aviso }) {
   const [lista, setLista] = useState([])
   const [nova, setNova] = useState('')
