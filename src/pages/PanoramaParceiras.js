@@ -422,9 +422,12 @@ function IA({ ia }) {
 
 // ── Semana ──
 function ItemSemana({ w, marcar, apagar }) {
+  const [aberto, setAberto] = useState(false)
   return <div className="it"><div className="tx">
     {w.tipo === 'caso' && <input type="checkbox" checked={w.feito} onChange={e => marcar(w.id, e.target.checked)} title="Discutido" />} <b>{w.titulo}</b>
-    {w.det && <><br />{w.det}</>}<br /><small>{fmt(w.data)}{w.feito ? ' · discutido' : ''}</small></div>
+    {w.det && (aberto
+      ? <><br />{w.det} <button className="btn-l" onClick={() => setAberto(false)}>ver menos</button></>
+      : <> <button className="btn-l" onClick={() => setAberto(true)}>ver mais</button></>)}<br /><small>{fmt(w.data)}{w.feito ? ' · discutido' : ''}</small></div>
     {apagar && <button className="btn-l" onClick={() => apagar(w.id)} title="Excluir">✕</button>}</div>
 }
 function FormSemana({ tipo, add }) {
