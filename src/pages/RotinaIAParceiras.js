@@ -118,13 +118,6 @@ function Relato({ pessoa, aviso }) {
     if (!validos.length && !obs.trim()) { aviso('Inclua ao menos uma tarefa ou uma observação.', true); return }
     setSalvando(true)
     try {
-      let id = relatoId
-      if (id) {
-        const { error } = await supabase.from('ep_relatos').update({ observacoes: obs || null }).eq('id', id); if (error) throw error
-      } else {
-        const { data: novo, error } = await supabase.from('ep_relatos').insert([{ usuario_id: pessoa, data, observacoes: obs || null }]).select('id').single(); if (error) throw error
-        id = novo.id
-      }
       // novas tarefas digitadas entram no catálogo da pessoa
       for (const it of validos) {
         if (!it.tarefa_id) {
@@ -133,11 +126,10 @@ function Relato({ pessoa, aviso }) {
           it.tarefa_id = c.id
         }
       }
-      const { error: eDel } = await supabase.from('ep_relato_itens').delete().eq('relato_id', id); if (eDel) throw eDel
-      if (validos.length) {
-        const linhas = validos.map(i => ({ relato_id: id, tarefa_id: i.tarefa_id || null, tarefa_texto: i.tarefa_texto.trim(), minutos: i.minutos === '' ? null : +i.minutos, nivel: i.nivel, pc: i.pc === '' ? null : +i.pc, ferramenta: i.ferramenta || null, tokens: i.tokens === '' ? null : +String(i.tokens).replace(/\D/g, ''), nota: i.nota || null }))
-        const { error } = await supabase.from('ep_relato_itens').insert(linhas); if (error) throw error
-      }
+      // grava o relato inteiro numa operação só: ou salva tudo, ou nada muda
+      const linhas = validos.map(i => ({ tarefa_id: i.tarefa_id || '', tarefa_texto: i.tarefa_texto.trim(), minutos: i.minutos === '' ? '' : String(+i.minutos), nivel: i.nivel, pc: i.pc === '' ? '' : String(+i.pc), ferramenta: i.ferramenta || '', tokens: i.tokens === '' ? '' : String(i.tokens).replace(/\D/g, ''), nota: i.nota || '' }))
+      const { error } = await supabase.rpc('ep_salvar_relato', { p_usuario: pessoa, p_data: data, p_obs: obs || '', p_itens: linhas })
+      if (error) throw error
       aviso('Relato salvo.'); carregar()
     } catch (e) { aviso('Não consegui salvar o relato: ' + (e.message || 'erro'), true) }
     setSalvando(false)
