@@ -71,8 +71,8 @@ export default function RotinaIAParceiras() {
         {ok && <div className="note bom">{ok}</div>}
         {pessoa && aba === 'relato' && <Relato pessoa={pessoa} aviso={aviso} />}
         {pessoa && aba === 'tarefas' && <Tarefas pessoa={pessoa} aviso={aviso} />}
-        {pessoa && aba === 'inovacoes' && <Inovacoes pessoa={pessoa} aviso={aviso} supervisao={supervisao} />}
-        {aba === 'artefatos' && <Artefatos supervisao={supervisao} aviso={aviso} />}
+        {pessoa && aba === 'inovacoes' && <Inovacoes pessoa={pessoa} aviso={aviso} />}
+        {aba === 'artefatos' && <Artefatos aviso={aviso} />}
       </main>
     </div>
   )
@@ -205,7 +205,7 @@ function Tarefas({ pessoa, aviso }) {
     <div style={{ overflowX: 'auto' }}><table><tbody>
       <tr><th>Tarefa</th><th>Família</th><th>Frequência</th><th>Uso de IA</th><th>% IA</th><th>Ferramenta</th><th>O que falta para automatizar</th><th>Ideia</th><th>Ativa</th></tr>
       {lista.map(t => <tr key={t.id} style={{ opacity: t.ativo ? 1 : .55 }}>
-        <td style={{ minWidth: 200 }}>{campo(t, 'titulo')}</td>
+        <td style={{ minWidth: 200 }}>{campo(t, 'titulo')}{t.observacao && <div className="mu" style={{ marginTop: 4 }}>{t.observacao}</div>}</td>
         <td style={{ width: 120 }}>{campo(t, 'familia')}</td>
         <td style={{ width: 110 }}>{campo(t, 'frequencia', { placeholder: 'Diária, Semanal…' })}</td>
         <td style={{ width: 125 }}><select value={t.nivel} onChange={e => salvarCampo(t.id, 'nivel', e.target.value)}>{Object.entries(NIVEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
@@ -269,8 +269,8 @@ function Inovacoes({ pessoa, aviso }) {
   </div>
 }
 
-// ── Artefatos e tarefas agendadas ──
-function Artefatos({ supervisao, aviso }) {
+// ── Artefatos e tarefas agendadas (todos podem incluir) ──
+function Artefatos({ aviso }) {
   const [lista, setLista] = useState([])
   const [f, setF] = useState({ tipo: 'artefato', nome: '', objetivo: '', link: '', frequencia: '', status: '' })
   const carregar = useCallback(async () => { const { data } = await supabase.from('ep_artefatos').select('*').order('tipo').order('nome'); setLista(data || []) }, [])
@@ -287,7 +287,7 @@ function Artefatos({ supervisao, aviso }) {
   return <>
     <section><h2>Tarefas agendadas</h2>{tabela('tarefa agendada')}</section>
     <section><h2>Artefatos</h2>{tabela('artefato')}</section>
-    {supervisao && <section><h2>Incluir</h2>
+    {<section><h2>Incluir</h2>
       <div className="row">
         <select value={f.tipo} onChange={e => setF({ ...f, tipo: e.target.value })}><option value="artefato">Artefato</option><option value="tarefa agendada">Tarefa agendada</option></select>
         <input placeholder="Nome" value={f.nome} onChange={e => setF({ ...f, nome: e.target.value })} />
