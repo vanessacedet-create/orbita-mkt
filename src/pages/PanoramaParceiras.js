@@ -155,6 +155,30 @@ export default function PanoramaParceiras() {
     window.orbitaPanorama = {
       registrar: async (payload) => { const { data, error } = await supabase.rpc('panorama_registrar_sincronizacao', { p: payload }); if (error) throw error; carregar(); return data },
       falhou: async (mensagem) => { const { error } = await supabase.rpc('panorama_pedido_falhou', { p_mensagem: mensagem }); if (error) throw error; carregar() },
+      baixarCopia: async () => {
+        const tabelas = ['panorama_vendas', 'panorama_livrarias_vendas', 'panorama_livrarias_status', 'panorama_metas', 'panorama_semana', 'panorama_pedidos_atualizacao',
+          'ep_tarefas_catalogo', 'ep_relatos', 'ep_relato_itens', 'ep_inovacoes', 'ep_dificuldades', 'ep_artefatos', 'ep_historico']
+        const copia = { gerado_em: new Date().toISOString(), tabelas: {} }
+        for (const t of tabelas) {
+          const linhas = []
+          for (let de = 0; ; de += 1000) {
+            const { data, error } = await supabase.from(t).select('*').order('id', { ascending: true, nullsFirst: true }).range(de, de + 999)
+            if (error) {
+              if (/column .*id/.test(error.message)) { const r = await supabase.from(t).select('*').range(de, de + 999); if (r.error) throw r.error; linhas.push(...(r.data || [])); if (!r.data || r.data.length < 1000) break; continue }
+              throw error
+            }
+            linhas.push(...(data || []))
+            if (!data || data.length < 1000) break
+          }
+          copia.tabelas[t] = linhas
+        }
+        const blob = new Blob([JSON.stringify(copia)], { type: 'application/json' })
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = `Orbita Editoras Parceiras - copia ${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())}.json`
+        document.body.appendChild(a); a.click(); a.remove()
+        return Object.fromEntries(Object.entries(copia.tabelas).map(([k, v]) => [k, v.length]))
+      },
       pedidosPendentes: async () => { const { data, error } = await supabase.from('panorama_pedidos_atualizacao').select('id,pedido_em').eq('status', 'pendente'); if (error) throw error; return data || [] },
     }
     return () => { delete window.orbitaPanorama }
