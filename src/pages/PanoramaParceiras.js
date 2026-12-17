@@ -39,6 +39,7 @@ const CSS = `
 .pnr .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
 .pnr input,.pnr select,.pnr textarea{font:inherit;border:1px solid var(--ln);border-radius:6px;padding:6px 8px;background:#fff;color:var(--n)}
 .pnr .btn-n{font:inherit;background:var(--n);color:#fff;border:0;border-radius:6px;padding:7px 14px;cursor:pointer}.pnr .btn-l{background:transparent;color:var(--mu);border:0;padding:2px 6px;cursor:pointer}
+.pnr .txs{margin:6px 0 2px;font-size:14px;line-height:1.5}.pnr .txs ul{margin:4px 0 8px;padding-left:20px}.pnr .txs li{margin:3px 0}.pnr .txs .st{margin:10px 0 2px;font-weight:600}.pnr .txs .st:first-child{margin-top:2px}
 .pnr .it{border:1px solid var(--ln);border-radius:6px;padding:8px 10px;margin:6px 0;display:flex;gap:10px;align-items:flex-start}.pnr .it .tx{flex:1}.pnr .it small{color:var(--mu)}
 .pnr .mu{color:var(--mu);font-size:13px}
 .pnr .sel-st{font-size:12px;padding:2px 4px}
@@ -421,12 +422,34 @@ function IA({ ia }) {
 }
 
 // ── Semana ──
+// Texto dos detalhes organizado: cada linha vira um tópico; "Rótulo: texto" ganha o rótulo em negrito;
+// linha que termina com ":" ou começa com número ("1 - ...") vira subtítulo; **texto** fica em negrito.
+function negrito(t) {
+  return String(t).replace(/->/g, '→').split(/(\*\*[^*]+\*\*)/g).map((p, i) => /^\*\*[^*]+\*\*$/.test(p) ? <b key={i}>{p.slice(2, -2)}</b> : p)
+}
+function TextoSemana({ texto }) {
+  const linhas = String(texto || '').split(/\r?\n/).filter(l => l.trim())
+  if (linhas.length === 1) return <div className="txs"><p style={{ margin: 0 }}>{negrito(linhas[0].trim())}</p></div>
+  const blocos = []; let lista = null
+  String(texto || '').split(/\r?\n/).forEach((bruta, i) => {
+    const l = bruta.trim()
+    if (!l) { lista = null; return }
+    const semMarca = l.replace(/^[-•*]\s+/, '')
+    const subtitulo = /:$/.test(semMarca) || /^\d+\s*[-.)]\s+/.test(semMarca)
+    if (subtitulo) { lista = null; blocos.push(<p key={i} className="st">{negrito(semMarca)}</p>); return }
+    const m = semMarca.match(/^([^:]{2,60}):\s+(.+)$/)
+    const conteudo = m && !/https?$/i.test(m[1]) ? <><b>{negrito(m[1])}:</b> {negrito(m[2])}</> : negrito(semMarca)
+    if (!lista) { lista = []; blocos.push(<ul key={i}>{lista}</ul>) }
+    lista.push(<li key={i}>{conteudo}</li>)
+  })
+  return <div className="txs">{blocos}</div>
+}
 function ItemSemana({ w, marcar, apagar }) {
-  const [aberto, setAberto] = useState(false)
+  const [aberto, setAberto] = useState(true)
   return <div className="it"><div className="tx">
     {w.tipo === 'caso' && <input type="checkbox" checked={w.feito} onChange={e => marcar(w.id, e.target.checked)} title="Discutido" />} <b>{w.titulo}</b>
     {w.det && (aberto
-      ? <><br />{w.det} <button className="btn-l" onClick={() => setAberto(false)}>ver menos</button></>
+      ? <><TextoSemana texto={w.det} /><button className="btn-l" onClick={() => setAberto(false)}>ver menos</button></>
       : <> <button className="btn-l" onClick={() => setAberto(true)}>ver mais</button></>)}<br /><small>{fmt(w.data)}{w.feito ? ' · discutido' : ''}</small></div>
     {apagar && <button className="btn-l" onClick={() => apagar(w.id)} title="Excluir">✕</button>}</div>
 }
@@ -434,7 +457,7 @@ function FormSemana({ tipo, add }) {
   const [t, setT] = useState(''), [x, setX] = useState(''), [d, setD] = useState(hoje())
   return <div style={{ marginBottom: 10 }}>
     <div className="row" style={{ marginBottom: 8 }}><input value={t} onChange={e => setT(e.target.value)} placeholder={tipo === 'caso' ? 'Caso (ex.: livraria X pediu exceção)' : 'Acontecimento da semana'} style={{ flex: 1, minWidth: 200 }} /><input type="date" value={d} onChange={e => setD(e.target.value)} /></div>
-    <textarea rows={2} style={{ width: '100%', boxSizing: 'border-box' }} value={x} onChange={e => setX(e.target.value)} placeholder="Detalhes (opcional)" />
+    <textarea rows={4} style={{ width: '100%', boxSizing: 'border-box' }} value={x} onChange={e => setX(e.target.value)} placeholder={'Detalhes (opcional). Uma informação por linha; "Rótulo: texto" deixa o rótulo em negrito.'} />
     <div style={{ marginTop: 6 }}><button className="btn-n" onClick={async () => { if (!t.trim()) return; if (await add(tipo, t.trim(), x.trim(), d || hoje())) { setT(''); setX('') } }}>Registrar</button></div>
   </div>
 }
